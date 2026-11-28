@@ -416,6 +416,67 @@ func (s *Server) handleMarkdown(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePageNumbers stamps page numbers (footer or header) onto a PDF.
+//
+//	POST /api/v1/page-numbers
+//	  file: the PDF
+//	  format: text template with {p} (page number) and {P} (total pages),
+//	          default "第 {p} 页，共 {P} 页"
+//	  position: bc (default) | bl | br | tc | tl | tr
+//	  font_size: points, default 10 (6-36)
+//	  margin: distance from the page edge in mm, default 8 (0-40)
+//	  start_at: number shown on the first stamped page, default 1
+//	  skip_first: leave the first page unnumbered (cover pages)
+func (s *Server) handlePageNumbers(w http.ResponseWriter, r *http.Request) {
+	s.withRequestScope(w, r, func(dir string, files []uploadedFile, values url.Values) {
+		in, ok := s.pdfOf(w, r, files)
+		if !ok {
+			return
+		}
+		opts := pdfops.PageNumberOptions{
+			Format:    values.Get("format"),
+			Position:  values.Get("position"),
+			SkipFirst: isTruthy(values.Get("skip_first")),
+		}
+		if v, ok, err := formFloat(values, "font_size"); err != nil {
+			s.mapOpError(w, r, err)
+			return
+		} else if ok {
+			opts.FontSize = v
+		}
+		if v, ok, err := formFloat(values, "margin"); err != nil {
+			s.mapOpError(w, r, err)
+			return
+		} else if ok {
+			opts.MarginMM = v
+		}
+		if v := values.Get("start_at"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				s.mapOpError(w, r, fmt.Errorf("%w: start_at must be a whole number, got %q",
+					pdfops.ErrInvalidParam, v))
+				return
+			}
+			if n < 0 || n > 100000 {
+				s.mapOpError(w, r, fmt.Errorf("%w: start_at must be within [0,100000]", pdfops.ErrInvalidParam))
+				return
+			}
+			opts.StartAt = n
+		}
+
+		name := outputName(values.Get("output"), strings.TrimSuffix(in.Name, ".pdf"), ".pdf")
+		if name == ".pdf" {
+			name = "numbered.pdf"
+		}
+		out := filepath.Join(dir, name)
+		if err := pdfops.AddPageNumbers(in.Path, out, opts); err != nil {
+			s.mapOpError(w, r, err)
+			return
+		}
+		s.serveResult(w, r, out, name)
+	})
+}
+
 // serveResult streams the staged output file and logs streaming failures.
 func (s *Server) serveResult(w http.ResponseWriter, r *http.Request, path, name string) {
 	if err := serveFile(w, path, name); err != nil {

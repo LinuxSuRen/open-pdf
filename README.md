@@ -16,6 +16,7 @@
 | 压缩 | 无损结构优化：对象流 / xref 流压缩、重复内容流去重 |
 | 水印 | 文字水印（透明度、旋转、字号、颜色、方向、位置、指定页码）与图片水印 |
 | 旋转 | 按 90° 整数倍旋转全部或指定页面 |
+| 页码 | 给没有页码的 PDF 加页脚 / 页眉，支持自定义格式、位置、字号、边距、起始页码与首页跳过，中文渲染内嵌 Noto Sans SC |
 | 信息 | 页数、PDF 版本、页面尺寸、元数据、加密 / 水印 / 书签状态 |
 | 加密 / 解密 | AES-128 / AES-256 口令保护与解除 |
 | Markdown 转 PDF | 本地上传 / 粘贴文本 / 文件链接三种输入，页内实时预览；标题、列表、表格、代码块、引用、链接、图片，内嵌 Noto Sans SC 中文字体，子集化后文档仅几十 KB |
@@ -147,6 +148,23 @@ curl -o wm.pdf -F file=@doc.pdf -F text='机密 CONFIDENTIAL' \
 
 ```bash
 curl -o rot.pdf -F file=@doc.pdf -F angle=90 http://localhost:8080/api/v1/rotate
+```
+
+### POST /api/v1/page-numbers — 加页码
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `file` | file | 目标 PDF |
+| `format` | string | 页码格式，`{p}` 当前页码、`{P}` 总页数，默认 `第 {p} 页，共 {P} 页` |
+| `position` | string | `bc` 默认（页脚居中）/ `bl` / `br` / `tc` / `tl` / `tr`（页眉） |
+| `font_size` | float | 字号磅，默认 10（6-36） |
+| `margin` | float | 距页边毫米，默认 8（0-40） |
+| `start_at` | int | 首个页码的数字，默认 1（适合节选文档） |
+| `skip_first` | bool | 首页不显示页码（封面） |
+
+```bash
+curl -o numbered.pdf -F file=@doc.pdf -F 'format={p} / {P}' \
+  -F position=br -F skip_first=true http://localhost:8080/api/v1/page-numbers
 ```
 
 ### POST /api/v1/info — 信息（JSON）

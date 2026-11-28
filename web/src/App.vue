@@ -9,6 +9,7 @@ import RotatePanel from './components/RotatePanel.vue'
 import InfoPanel from './components/InfoPanel.vue'
 import CryptPanel from './components/CryptPanel.vue'
 import MarkdownPanel from './components/MarkdownPanel.vue'
+import PageNumbersPanel from './components/PageNumbersPanel.vue'
 
 const tabs = [
   { id: 'merge', label: '合并', comp: MergePanel },
@@ -17,6 +18,7 @@ const tabs = [
   { id: 'watermark', label: '水印', comp: WatermarkPanel },
   { id: 'rotate', label: '旋转', comp: RotatePanel },
   { id: 'markdown', label: 'Markdown', comp: MarkdownPanel },
+  { id: 'page-numbers', label: '页码', comp: PageNumbersPanel },
   { id: 'info', label: '信息', comp: InfoPanel },
   { id: 'crypt', label: '加密 / 解密', comp: CryptPanel },
 ]
