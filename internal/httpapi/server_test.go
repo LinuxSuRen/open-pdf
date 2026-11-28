@@ -782,3 +782,54 @@ func TestCORS(t *testing.T) {
 		t.Fatalf("preflight status = %d", resp.StatusCode)
 	}
 }
+
+func TestPageNumbersEndpoint(t *testing.T) {
+	ts := newTestServer(t, nil)
+
+	// Happy path with options.
+	body, ct := upload(t, []filePart{{"file", "doc.pdf", pdfFixture(t, 3)}},
+		map[string]string{"format": "{p} / {P}", "position": "br", "font_size": "12"})
+	resp := doPost(ts, "/api/v1/page-numbers", body, ct)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page-numbers status = %d: %v", resp.StatusCode, errBody(t, resp))
+	}
+	if n := countPages(t, resp); n != 3 {
+		t.Fatalf("pages = %d, want 3", n)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "doc.pdf") {
+		t.Fatalf("content disposition = %q", cd)
+	}
+
+	// Defaults (no fields).
+	body, ct = upload(t, []filePart{{"file", "doc.pdf", pdfFixture(t, 2)}}, nil)
+	resp = doPost(ts, "/api/v1/page-numbers", body, ct)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("defaults status = %d: %v", resp.StatusCode, errBody(t, resp))
+	}
+
+	// skip_first on a one-page document: nothing left to stamp.
+	body, ct = upload(t, []filePart{{"file", "doc.pdf", pdfFixture(t, 1)}},
+		map[string]string{"skip_first": "true"})
+	resp = doPost(ts, "/api/v1/page-numbers", body, ct)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("skip first single page status = %d", resp.StatusCode)
+	}
+
+	cases := []struct {
+		name   string
+		fields map[string]string
+	}{
+		{"bad format", map[string]string{"format": "no placeholders"}},
+		{"bad position", map[string]string{"position": "middle"}},
+		{"bad font size", map[string]string{"font_size": "48"}},
+		{"bad margin", map[string]string{"margin": "60"}},
+		{"bad start_at", map[string]string{"start_at": "abc"}},
+	}
+	for _, tc := range cases {
+		body, ct := upload(t, []filePart{{"file", "doc.pdf", pdfFixture(t, 2)}}, tc.fields)
+		resp := doPost(ts, "/api/v1/page-numbers", body, ct)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400 (%v)", tc.name, resp.StatusCode, errBody(t, resp))
+		}
+	}
+}

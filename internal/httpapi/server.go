@@ -59,6 +59,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/encrypt", s.requireJSON(s.handleEncrypt))
 	m.HandleFunc("POST /api/v1/decrypt", s.requireJSON(s.handleDecrypt))
 	m.HandleFunc("POST /api/v1/markdown", s.requireJSON(s.handleMarkdown))
+	m.HandleFunc("POST /api/v1/page-numbers", s.requireJSON(s.handlePageNumbers))
 	m.HandleFunc("GET /api", s.handleAPIIndex)
 	m.HandleFunc("GET /assets/{path...}", s.handleAsset)
 	m.HandleFunc("GET /{$}", s.handleIndex)
@@ -108,6 +109,7 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 			"POST /api/v1/encrypt",
 			"POST /api/v1/decrypt",
 			"POST /api/v1/markdown",
+			"POST /api/v1/page-numbers",
 		},
 	})
 }
