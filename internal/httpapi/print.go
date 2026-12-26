@@ -36,10 +36,17 @@ func parseDuplexProfile(v url.Values) (duplexProfile, bool) {
 		(p.Binding == "long" || p.Binding == "short")
 }
 
-// The newest sheet is on top. Turning a face-up stack over to expose the
-// blank side reverses the stack once more. Pass two must follow file order.
+// reverseEven reports whether the back pass must be emitted in reverse page
+// order. A forward-delivery printer (first page out first) leaves page 1 at
+// the bottom of the stack, so its back pass runs in reverse; a
+// reverse-delivery printer leaves page 1 on top and keeps the back pass
+// forward.
+//
+// Verified on real hardware: HP LaserJet MFP M132nw (forward) needs reversed;
+// HP Smart Tank 510 (reverse) needs forward. The old rule mapped the tank's
+// up+reverse to reversed, which printed it in the wrong order.
 func (p duplexProfile) reverseEven() bool {
-	return (p.Face == "down" && p.Order == "forward") || (p.Face == "up" && p.Order == "reverse")
+	return p.Order == "forward"
 }
 
 type printInstructions struct {

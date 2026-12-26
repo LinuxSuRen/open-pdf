@@ -230,3 +230,43 @@ func TestSubmissionFailureNeverRetriesOrLeaksData(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueNameFromLine(t *testing.T) {
+	cases := []struct{ line, want string }{
+		{"printer HP_LaserJet_MFP_M132nw is idle.", "HP_LaserJet_MFP_M132nw"},
+		{"打印机HP_LaserJet_MFP_M132nw闲置，启用时间始于Tue Sep 29 16:36:43 2026", "HP_LaserJet_MFP_M132nw"},
+		{"printer 标签 disabled since yesterday", "标签"},
+		{"打印机Deli_M2020DWs闲置", "Deli_M2020DWs"},
+		{"printer Desk now printing Desk-1.", "Desk"},
+		{"printer -hremote is idle.", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		got, ok := queueNameFromLine(tc.line)
+		if tc.want == "" {
+			if ok {
+				t.Errorf("queueNameFromLine(%q) = %q, want none", tc.line, got)
+			}
+			continue
+		}
+		if !ok || got != tc.want {
+			t.Errorf("queueNameFromLine(%q) = %q (ok=%v), want %q", tc.line, got, ok, tc.want)
+		}
+	}
+}
+
+func TestPpdOrder(t *testing.T) {
+	cases := []struct{ ppd, want string }{
+		{"*DefaultOutputOrder: Reverse\n", "reverse"},
+		{"*DefaultOutputOrder: Normal\n", "forward"},
+		{"*DefaultOutputOrder: forward\n", "forward"},
+		{"*DefaultDuplex: DuplexNoTumble\n*DefaultOutputOrder: Reverse\n", "reverse"},
+		{"*PageSize: A4\n", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := ppdOrder([]byte(tc.ppd)); got != tc.want {
+			t.Errorf("ppdOrder(%q) = %q, want %q", tc.ppd, got, tc.want)
+		}
+	}
+}

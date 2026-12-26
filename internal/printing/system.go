@@ -117,6 +117,28 @@ func (s System) Submit(ctx context.Context, job Job) error {
 // Limit IDs to plain queue names: no options, instances, hosts or URIs.
 var validQueue = regexp.MustCompile(`^[\pL\pN_][\pL\pN_.-]{0,126}$`)
 
+// queueToken matches an ASCII queue-name run. Queue names are ASCII even on
+// non-English locales; only the surrounding status text is localized.
+var queueToken = regexp.MustCompile(`[A-Za-z0-9_][A-Za-z0-9_.-]*`)
+
+// queueNameFromLine extracts the queue name from a locale-dependent lpstat
+// status line: "printer NAME is idle" or "打印机NAME闲置，启用时间始于…".
+// Queue names may themselves be non-ASCII (a Chinese queue name under an
+// English locale); the surrounding status words are localized.
+func queueNameFromLine(line string) (string, bool) {
+	line = strings.TrimSpace(line)
+	var name string
+	if rest, ok := strings.CutPrefix(line, "printer "); ok {
+		// English prefix: the name is the next whitespace-delimited field.
+		name, _, _ = strings.Cut(rest, " ")
+	} else if i := strings.IndexFunc(line, func(r rune) bool { return r < 128 }); i >= 0 {
+		// Localized prefix (e.g. "打印机"): the ASCII queue name follows it
+		// directly, before any localized status word.
+		name = queueToken.FindString(line[i:])
+	}
+	return name, name != "" && validQueue.MatchString(name)
+}
+
 func (s System) queues(ctx context.Context) ([]string, error) {
 	if s.run == nil {
 		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -134,10 +156,12 @@ func (s System) queues(ctx context.Context) ([]string, error) {
 	var ids []string
 	seen := make(map[string]bool)
 	for line := range strings.Lines(status) {
-		// Ignore indented status messages, not just non-printer headings.
-		rest, ok := strings.CutPrefix(line, "printer ")
-		id, _, _ := strings.Cut(rest, " ")
-		if ok && validQueue.MatchString(id) && !seen[id] {
+		// Indented lines continue the previous queue's status, not a new one.
+		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		id, ok := queueNameFromLine(line)
+		if ok && !seen[id] {
 			seen[id] = true
 			ids = append(ids, id)
 		}
@@ -156,7 +180,47 @@ func (s System) printer(ctx context.Context, id string) (Printer, error) {
 	if err != nil && err != errCommand {
 		return Printer{}, err
 	}
-	return parsePrinter(id, choices, defaults), nil
+	p := parsePrinter(id, choices, defaults)
+	// Driverless (IPP Everywhere / AirPrint) queues expose output order only
+	// in the PPD, not through lpoptions. Read it so the even-page order can
+	// be chosen automatically instead of falling back to manual calibration.
+	if p.Order == "" {
+		if b, err := os.ReadFile(ppdDir + "/" + id + ".ppd"); err == nil {
+			p.Order = ppdOrder(b)
+		}
+	}
+	// Infer output face from order when it is not reported. Printers built
+	// for natural output deliver face-down in forward order (laser) and
+	// face-up in reverse order (inkjet). The calibration UI can still
+	// override this for unusual paper paths.
+	if p.Face == "" && p.Order != "" {
+		if p.Order == "reverse" {
+			p.Face = "up"
+		} else {
+			p.Face = "down"
+		}
+	}
+	return p, nil
+}
+
+// ppdDir is the standard CUPS PPD location on macOS and Linux.
+const ppdDir = "/etc/cups/ppd"
+
+// ppdOutputOrder matches "*DefaultOutputOrder: Normal|Reverse".
+var ppdOutputOrder = regexp.MustCompile(`(?m)^\*DefaultOutputOrder:\s*(\S+)`)
+
+func ppdOrder(ppd []byte) string {
+	m := ppdOutputOrder.FindSubmatch(ppd)
+	if m == nil {
+		return ""
+	}
+	switch strings.ToLower(string(m[1])) {
+	case "normal", "forward":
+		return "forward"
+	case "reverse":
+		return "reverse"
+	}
+	return ""
 }
 
 func (s System) command(ctx context.Context, stdin io.Reader, name string, args ...string) (string, error) {
