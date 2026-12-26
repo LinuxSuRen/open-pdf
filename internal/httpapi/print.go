@@ -39,7 +39,7 @@ func parseDuplexProfile(v url.Values) (duplexProfile, bool) {
 // The newest sheet is on top. Turning a face-up stack over to expose the
 // blank side reverses the stack once more. Pass two must follow file order.
 func (p duplexProfile) reverseEven() bool {
-	return p.Face == "down" && p.Order == "forward" || p.Face == "up" && p.Order == "reverse"
+	return (p.Face == "down" && p.Order == "forward") || (p.Face == "up" && p.Order == "reverse")
 }
 
 type printInstructions struct {
@@ -47,6 +47,7 @@ type printInstructions struct {
 	Pages       int      `json:"pages"`
 	BlankAdded  bool     `json:"blank_added"`
 	ReverseEven bool     `json:"reverse_even"`
+	Refeed      []string `json:"refeed,omitempty"`
 	Steps       []string `json:"steps"`
 }
 
@@ -66,31 +67,37 @@ func (p duplexProfile) instructions(out pdfops.DuplexResult) printInstructions {
 			first = out.Pages
 		}
 	}
-	steps := []string{
-		fmt.Sprintf("先确认进纸方向：以下按从顶部取纸、打印朝上的一面说明。第二遍应先送入正面为第 %d 页的纸。不确定时先用测试页校准。", first),
-		"按文件顺序打印「奇数页.pdf」。两遍都选单面、每张一页，已考虑驱动的出纸顺序，不要再勾选「逆序」。",
-	}
+	firstSheet := fmt.Sprintf("第二遍应先送入正面为第 %d 页的纸。", first)
 	if out.Pages%2 != 0 && !out.BlankAdded {
-		steps = append(steps, fmt.Sprintf("先取出印有第 %d 页的纸，第二遍结束后放回文末。", out.Pages))
+		guide.Refeed = append(guide.Refeed, fmt.Sprintf("先取出印有第 %d 页的纸，第二遍结束后放回文末。", out.Pages))
 	}
 	edge := "长边"
 	if p.Binding == "short" {
 		edge = "短边"
 	}
 	if p.Face == "up" {
-		steps = append(steps, "印刷面朝上：将整叠纸沿"+edge+"翻面一次，空白面朝上放回，不要逐张倒序。")
+		guide.Refeed = append(guide.Refeed, "印刷面朝上：将整叠纸沿"+edge+"翻面一次，空白面朝上放回，不要逐张倒序。")
 	} else {
-		steps = append(steps, "印刷面朝下：整叠保持原序，空白面朝上放回。将沿"+edge+"翻开后的页顶对准纸盒的页顶标记。")
+		guide.Refeed = append(guide.Refeed, "印刷面朝下：整叠保持原序，空白面朝上放回。将沿"+edge+"翻开后的页顶对准纸盒的页顶标记。")
 	}
-	last := "按文件顺序单面打印「偶数页.pdf」。"
+	// Offline API clients still get file-by-file instructions. The Web UI
+	// needs just the physical steps between two system print jobs.
+	guide.Steps = []string{
+		"以下按从顶部取纸、打印朝上的一面说明。" + firstSheet + "不确定时先用测试页校准。",
+		"按文件顺序打印「奇数页.pdf」。两遍都选单面、每张一页，已考虑驱动的出纸顺序，不要再勾选「逆序」。",
+	}
+	guide.Steps = append(guide.Steps, guide.Refeed...)
+	guide.Refeed = append(guide.Refeed, firstSheet+"以上按从顶部取纸、打印朝上的一面说明。")
 	if out.BlankAdded {
 		position := "最后一页"
 		if guide.ReverseEven {
 			position = "第一页"
 		}
-		last += position + "为空白，请关闭「跳过空白页」，让空白页也走纸。"
+		blank := "第二遍的" + position + "为空白，请关闭「跳过空白页」，让空白页也走纸。"
+		guide.Refeed = append(guide.Refeed, blank)
+		guide.Steps = append(guide.Steps, blank)
 	}
-	guide.Steps = append(steps, last, "测试时沿装订边翻开：同一张纸两面的箭头应在同一侧，且都朝上。")
+	guide.Steps = append(guide.Steps, "按文件顺序单面打印「偶数页.pdf」。", "使用测试页时沿"+edge+"翻开，1 的背面应是 2，3 的背面应是 4，数字都应正立。")
 	return guide
 }
 

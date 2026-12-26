@@ -1,7 +1,7 @@
 import { BlobReader, BlobWriter, TextWriter, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js'
 
-// Read only our own server's three entries. The same ZIP remains available
-// for download; there is no second upload or client-side page reordering.
+// The archive is a transport detail. Preview and print the same PDF blobs,
+// without asking the user to download, unzip or reorder anything.
 export async function readKit(blob, signal) {
   const reader = new ZipReader(new BlobReader(blob), { useWebWorkers: false, checkCrc32: true, signal })
   try {

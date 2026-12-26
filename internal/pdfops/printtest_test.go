@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"golang.org/x/image/font/sfnt"
 )
 
 func TestRenderPrintTest(t *testing.T) {
@@ -22,6 +23,10 @@ func TestRenderPrintTest(t *testing.T) {
 	}
 	if ctx.PageCount != 4 {
 		t.Fatalf("got %d pages, want 4", ctx.PageCount)
+	}
+	font, err := sfnt.Parse(mdFontRegular)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	for page := 1; page <= ctx.PageCount; page++ {
@@ -37,25 +42,27 @@ func TestRenderPrintTest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A single filled seven-point path, no label or extra marker.
-		ops := strings.Join(strings.Fields(string(content)), " ")
-		if strings.Contains(ops, "BT") || strings.Contains(ops, " re ") ||
-			strings.Count(ops, " m ") != 1 || strings.Count(ops, " l ") != 6 || strings.Count(ops, " f ") != 1 {
-			t.Fatalf("page %d: expected just one arrow, got %q", page, ops)
+		// gopdf writes the original font's glyph indices as hex strings.
+		glyph, err := font.GlyphIndex(nil, '0'+rune(page))
+		if err != nil || glyph == 0 {
+			t.Fatalf("page %d: missing digit glyph: %v", page, err)
 		}
-		// PDF coordinates increase upwards. The tip must be above the wing.
-		_, path, _ := strings.Cut(ops, "q ")
-		var x, y, wingX, wingY float64
-		if _, err := fmt.Sscanf(path, "%f %f m %f %f l", &x, &y, &wingX, &wingY); err != nil {
-			t.Fatalf("page %d: invalid path %q: %v", page, path, err)
+		ops := strings.Join(strings.Fields(string(content)), " ")
+		if !strings.HasSuffix(ops, fmt.Sprintf("[<%04X>] TJ ET", glyph)) || strings.Count(ops, "TJ") != 1 ||
+			strings.Contains(ops, " m ") || strings.Contains(ops, " re ") {
+			t.Fatalf("page %d: expected only its number, got %q", page, ops)
+		}
+		var x, y float64
+		if _, err := fmt.Sscanf(ops, "BT %f %f TD", &x, &y); err != nil {
+			t.Fatalf("page %d: invalid text position %q: %v", page, ops, err)
 		}
 		inset := x
 		if page > 2 {
 			inset = box.Width() - x
 		}
 		top := box.Height() - y
-		if y <= wingY || wingX <= x || top < 30 || top > 72 || inset < 30 || inset > 72 {
-			t.Errorf("page %d: wrong arrow direction or corner: %s", page, path)
+		if top < 30 || top > 72 || inset < 30 || inset > 72 {
+			t.Errorf("page %d: number in wrong corner: %s", page, ops)
 		}
 	}
 }

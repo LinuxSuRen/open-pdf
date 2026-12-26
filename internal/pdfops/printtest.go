@@ -3,11 +3,12 @@ package pdfops
 import (
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/signintech/gopdf"
 )
 
-// RenderPrintTest marks each side with one arrow, without embedding a font.
+// RenderPrintTest prints just the page number on each side of two A4 sheets.
 func RenderPrintTest(outFile string) error {
 	fail := func(op string, err error) error {
 		return opErr("print test "+op, fmt.Errorf("%w: %w", ErrRenderFailed, err))
@@ -15,18 +16,30 @@ func RenderPrintTest(outFile string) error {
 	var pdf gopdf.GoPdf
 	paper := mdPageSizes["a4"]
 	pdf.Start(gopdf.Config{Unit: gopdf.UnitPT, PageSize: paper})
+	if err := pdf.AddTTFFontData(mdFontFamily, mdFontRegular); err != nil {
+		return fail("font", err)
+	}
+	if err := pdf.SetFont(mdFontFamily, "", 36); err != nil {
+		return fail("font", err)
+	}
 
-	// Matching corners identify the two sides of a sheet without page labels.
-	const top, inset = 42.0, 52.0
-	left, right := inset, paper.W-inset
-	for _, x := range []float64{left, left, right, right} {
+	// Keep 1/2 in the upper left and 3/4 in the upper right when read upright.
+	const inset, baseline = 42.0, 68.0
+	for page := 1; page <= 4; page++ {
 		pdf.AddPage()
-		pdf.Polygon([]gopdf.Point{
-			{X: x, Y: top},
-			{X: x + 9, Y: top + 11}, {X: x + 1.5, Y: top + 11},
-			{X: x + 1.5, Y: top + 26}, {X: x - 1.5, Y: top + 26},
-			{X: x - 1.5, Y: top + 11}, {X: x - 9, Y: top + 11},
-		}, "F")
+		digit := strconv.Itoa(page)
+		x := inset
+		if page > 2 {
+			width, err := pdf.MeasureTextWidth(digit)
+			if err != nil {
+				return fail("measure", err)
+			}
+			x = paper.W - inset - width
+		}
+		pdf.SetXY(x, baseline)
+		if err := pdf.Text(digit); err != nil {
+			return fail("number", err)
+		}
 	}
 
 	// WritePdf calls log.Fatal on compilation errors; keep them request-local.

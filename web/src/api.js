@@ -37,7 +37,7 @@ async function toApiError(resp) {
 // postFiles sends files and scalar fields as multipart/form-data and either
 // returns the response blob (binary endpoints) or parsed JSON (info).
 // An optional AbortSignal cancels the in-flight fetch.
-export async function postFiles(path, { files = [], fields = {}, signal } = {}) {
+export async function postFiles(path, { files = [], fields = {}, signal, headers = {}, redirect } = {}) {
   const form = new FormData()
   for (const f of files) {
     form.append(f.field || 'file', f.file, f.name || f.file.name)
@@ -51,10 +51,9 @@ export async function postFiles(path, { files = [], fields = {}, signal } = {}) 
     }
     form.append(k, String(v))
   }
-  const headers = {}
   const token = getToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
-  const resp = await fetch(path, { method: 'POST', headers, body: form, signal })
+  const resp = await fetch(path, { method: 'POST', headers, body: form, signal, redirect })
   if (!resp.ok) throw await toApiError(resp)
   return resp
 }
@@ -70,13 +69,43 @@ export async function postForJSON(path, opts) {
   return resp.json()
 }
 
-export async function getJSON(path) {
-  const headers = {}
+export async function getJSON(path, { signal, headers = {}, redirect } = {}) {
   const token = getToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
-  const resp = await fetch(path, { headers })
+  const resp = await fetch(path, { headers, signal, redirect })
   if (!resp.ok) throw await toApiError(resp)
   return resp.json()
+}
+
+// A timeout does not prove a print job failed. Never replay a submission.
+async function printRequest(signal, timeout, request) {
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  if (signal?.aborted) cancel()
+  signal?.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(cancel, timeout)
+  try {
+    return await request({ signal: controller.signal, headers: { 'X-Open-PDF-Print': '1' }, redirect: 'error' })
+  } catch (e) {
+    if (signal?.aborted || e instanceof ApiError) throw e
+    if (controller.signal.aborted) throw new ApiError('timeout', '请求超时')
+    throw new ApiError('network', '无法连接打印服务')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
+export function listPrinters(signal) {
+  return printRequest(signal, 15_000, opts => getJSON('/api/v1/printers', opts))
+}
+
+export function submitPrint({ printerId, pass, binding, blob, signal }) {
+  return printRequest(signal, 90_000, opts => postForJSON('/api/v1/print/submit', {
+    ...opts,
+    files: [{ field: 'file', name: 'print.pdf', file: blob }],
+    fields: { printer_id: printerId, pass, binding },
+  }))
 }
 
 function filenameFrom(disposition) {

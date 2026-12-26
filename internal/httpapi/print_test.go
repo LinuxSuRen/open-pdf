@@ -137,9 +137,19 @@ func TestManualDuplexKit(t *testing.T) {
 				t.Errorf("incorrect last sheet handling: %s", steps)
 			}
 			if tc.pages > 1 {
+				if !strings.Contains(steps, "1 的背面应是 2，3 的背面应是 4") {
+					t.Errorf("missing calibration number pairs: %s", steps)
+				}
+				refeed := strings.Join(guide.Refeed, " ")
+				if strings.Contains(refeed, ".pdf") || !strings.Contains(refeed, tc.first) || !strings.Contains(refeed, "短边") ||
+					strings.Contains(refeed, "跳过空白页") != padded || strings.Contains(refeed, "取出") != removeLast {
+					t.Errorf("incorrect in-app refeed guide: %s", refeed)
+				}
 				if guide.ReverseEven != (tc.first != "第 1 页") || !strings.Contains(steps, "短边") || strings.Contains(steps, "翻面一次") != (tc.face == "up") {
 					t.Errorf("incorrect order or flip direction: %s", b)
 				}
+			} else if len(guide.Refeed) != 0 {
+				t.Errorf("single page must not ask to reload paper: %v", guide.Refeed)
 			}
 		})
 	}
