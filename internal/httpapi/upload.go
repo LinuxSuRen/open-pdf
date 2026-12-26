@@ -136,16 +136,12 @@ func copyTo(path string, src io.Reader) error {
 	return err
 }
 
-// withRequestScope creates the per-request scratch directory, applies the
-// upload size limit and hands the parsed upload to fn. The scratch directory
-// is always removed afterwards.
-func (s *Server) withRequestScope(w http.ResponseWriter, r *http.Request, fn func(dir string, files []uploadedFile, values url.Values)) {
-	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes)
-
+// withRequestDir also covers operations that generate a PDF without an upload.
+func (s *Server) withRequestDir(w http.ResponseWriter, r *http.Request, fn func(string)) {
 	dir, err := s.newRequestDir()
 	if err != nil {
 		s.log.Error("create request dir", "err", err)
-		writeError(w, r, http.StatusInternalServerError, "internal", "cannot create scratch directory")
+		writeError(w, r, http.StatusInternalServerError, "internal", "暂时无法处理文件，请稍后重试")
 		return
 	}
 	defer func() {
@@ -153,19 +149,38 @@ func (s *Server) withRequestScope(w http.ResponseWriter, r *http.Request, fn fun
 			s.log.Warn("cleanup request dir", "dir", dir, "err", err)
 		}
 	}()
+	fn(dir)
+}
 
-	files, values, err := s.parseUpload(r, dir)
-	if err != nil {
-		var ue *uploadError
-		if errors.As(err, &ue) {
-			writeError(w, r, ue.status, ue.code, ue.Error())
+// withRequestScope applies the upload size limit and hands the parsed upload to fn.
+func (s *Server) withRequestScope(w http.ResponseWriter, r *http.Request, fn func(dir string, files []uploadedFile, values url.Values)) {
+	s.withRequestDir(w, r, func(dir string) {
+		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes)
+		files, values, err := s.parseUpload(r, dir)
+		if err != nil {
+			// Multipart failures may include private staging paths or parser details.
+			status, code := http.StatusBadRequest, "bad_request"
+			var ue *uploadError
+			if errors.As(err, &ue) {
+				status, code = ue.status, ue.code
+			}
+			s.log.Warn("parse upload", "code", code, "err", err)
+			msg := "无法读取上传内容，请重新选择文件后再试"
+			switch code {
+			case "unsupported_file_type":
+				msg = "文件类型不受支持，请检查文件格式"
+			case "bad_filename":
+				msg = "文件名无效，请重命名后重新上传"
+			case "payload_too_large":
+				msg = fmt.Sprintf("上传内容不能超过 %d MB，请压缩文件后再试", s.cfg.MaxUploadBytes>>20)
+			case "too_many_files":
+				msg = fmt.Sprintf("每次最多上传 %d 个文件，请减少文件数量", s.cfg.MaxFiles)
+			}
+			writeError(w, r, status, code, msg)
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-
-	fn(dir, files, values)
+		fn(dir, files, values)
+	})
 }
 
 // pdfOf returns the single PDF expected by an endpoint: the parts sent

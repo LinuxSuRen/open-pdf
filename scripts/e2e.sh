@@ -72,6 +72,21 @@ N=$(page_count "$WORK/merged.pdf")
 [ "$N" = "17" ] || fail "合并页数 $N，应为 17 (3+1+1+12)"
 ok "混合合并 (页数=$N)"
 
+# ---------- 双面打印：真实解压工具也应能按中文名取出两遍文件 ----------
+curl -sf -X POST -o "$WORK/test.pdf" "$BASE/api/v1/print/test" || fail "生成测试页失败"
+[ "$(page_count "$WORK/test.pdf")" = "4" ] || fail "双面测试应有 4 页"
+curl -sf -o "$WORK/duplex.pdf" -F files=@"$WORK/fx/sample.pdf" -F files=@"$WORK/test.pdf" \
+  "$BASE/api/v1/print/duplex" || fail "自动双面失败"
+[ "$(page_count "$WORK/duplex.pdf")" = "8" ] || fail "双面合并 3+4 页后应补到 8 页"
+curl -sf -o "$WORK/kit.zip" -F files=@"$WORK/test.pdf" -F mode=manual \
+  "$BASE/api/v1/print/duplex" || fail "手动翻纸套件生成失败"
+for pass in 奇数页 偶数页; do
+  unzip -p "$WORK/kit.zip" "$pass.pdf" >"$WORK/pass.pdf" || fail "解压 $pass 失败"
+  [ "$(page_count "$WORK/pass.pdf")" = "2" ] || fail "$pass 应有 2 页"
+done
+unzip -p "$WORK/kit.zip" instructions.json | grep -q '"steps"' || fail "缺少放纸指引"
+ok "双面打印：合并补白、四页校准、手动 ZIP 与放纸指引"
+
 # ---------- 分割 ----------
 curl -sf -o "$WORK/split.zip" -F file=@"$WORK/fx/long.pdf" "$BASE/api/v1/split" \
   || fail "分割失败"

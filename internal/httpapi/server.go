@@ -51,6 +51,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /healthz", s.handleHealth)
 	m.HandleFunc("GET /api/v1/version", s.handleVersion)
 	m.HandleFunc("POST /api/v1/merge", s.requireJSON(s.handleMerge))
+	m.HandleFunc("POST /api/v1/print/duplex", s.requireJSON(s.handleDuplex))
+	m.HandleFunc("POST /api/v1/print/test", s.requireJSON(s.handlePrintTest))
 	m.HandleFunc("POST /api/v1/split", s.requireJSON(s.handleSplit))
 	m.HandleFunc("POST /api/v1/compress", s.requireJSON(s.handleCompress))
 	m.HandleFunc("POST /api/v1/watermark", s.requireJSON(s.handleWatermark))
@@ -100,6 +102,8 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 			"GET  /healthz",
 			"GET  /api/v1/version",
 			"POST /api/v1/merge",
+			"POST /api/v1/print/duplex",
+			"POST /api/v1/print/test",
 			"POST /api/v1/split",
 			"POST /api/v1/compress",
 			"POST /api/v1/watermark",
@@ -152,18 +156,20 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 // knownRoutes documents the method map used for 405 detection. It mirrors
 // the patterns registered in routes().
 var knownRoutes = map[string][]string{
-	"/healthz":          {"GET"},
-	"/api":              {"GET"},
-	"/api/v1/version":   {"GET"},
-	"/api/v1/merge":     {"POST"},
-	"/api/v1/split":     {"POST"},
-	"/api/v1/compress":  {"POST"},
-	"/api/v1/watermark": {"POST"},
-	"/api/v1/rotate":    {"POST"},
-	"/api/v1/info":      {"POST"},
-	"/api/v1/encrypt":   {"POST"},
-	"/api/v1/decrypt":   {"POST"},
-	"/api/v1/markdown":  {"POST"},
+	"/healthz":             {"GET"},
+	"/api":                 {"GET"},
+	"/api/v1/version":      {"GET"},
+	"/api/v1/merge":        {"POST"},
+	"/api/v1/print/duplex": {"POST"},
+	"/api/v1/print/test":   {"POST"},
+	"/api/v1/split":        {"POST"},
+	"/api/v1/compress":     {"POST"},
+	"/api/v1/watermark":    {"POST"},
+	"/api/v1/rotate":       {"POST"},
+	"/api/v1/info":         {"POST"},
+	"/api/v1/encrypt":      {"POST"},
+	"/api/v1/decrypt":      {"POST"},
+	"/api/v1/markdown":     {"POST"},
 }
 
 // handleAsset serves the hashed Vite build artifacts immutably.
