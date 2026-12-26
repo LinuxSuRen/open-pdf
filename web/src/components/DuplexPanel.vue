@@ -38,6 +38,7 @@ watch(fields, (value) => {
 
 const files = ref([])
 const sampleFile = shallowRef(null)
+const testHint = '沿装订边翻开，两面的箭头应在同一侧，且都朝上。'
 function selectFiles(next) {
   // A calibration sheet must never become the cover of a real document.
   files.value = next.filter((file) => file !== sampleFile.value)
@@ -197,7 +198,10 @@ watch([files, fields], () => {
             <ol><li v-for="step in guide.steps" :key="step">{{ step }}</li></ol>
           </template>
           <template v-else-if="manual">生成套件后，按放纸指引分两遍单面打印。第一次使用时，请先用测试页确认进纸方向。</template>
-          <template v-else>打开 PDF，在打印窗口选择双面打印，沿{{ binding === 'long' ? '长' : '短' }}边翻页。</template>
+          <template v-else>
+            打开 PDF，在打印窗口选择双面打印，沿{{ binding === 'long' ? '长' : '短' }}边翻页。
+            <span v-if="sampleFile">{{ testHint }}</span>
+          </template>
         </div>
       </div>
       <div class="md-preview" :aria-busy="busy">
@@ -215,7 +219,7 @@ watch([files, fields], () => {
         <div v-else-if="error" class="md-preview-empty">暂无预览，请查看提示。</div>
         <div v-else class="md-preview-empty">
           <span>{{ busy ? '正在准备打印文件…' : '选择 PDF 或使用测试页后自动预览' }}</span>
-          <span class="sub-line">测试时，沿装订边翻开，检查第 1、2 页和第 3、4 页分别在同一张纸上，两面的箭头都朝上。</span>
+          <span class="sub-line">测试时{{ testHint }}</span>
         </div>
       </div>
     </div>

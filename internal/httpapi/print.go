@@ -90,7 +90,7 @@ func (p duplexProfile) instructions(out pdfops.DuplexResult) printInstructions {
 		}
 		last += position + "为空白，请关闭「跳过空白页」，让空白页也走纸。"
 	}
-	guide.Steps = append(steps, last, "用测试页校准时，沿装订边翻开，确认第 1、2 页和第 3、4 页分别在同一张纸上。每面箭头朝上，方块在左上角。")
+	guide.Steps = append(steps, last, "测试时沿装订边翻开：同一张纸两面的箭头应在同一侧，且都朝上。")
 	return guide
 }
 

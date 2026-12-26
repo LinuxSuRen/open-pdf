@@ -123,7 +123,7 @@ curl -o duplex.zip -F files=@a.pdf -F mode=manual -F face=up -F order=reverse \
 
 ### POST /api/v1/print/test — 双面打印测试页
 
-无需请求体。返回 4 页 A4 PDF，每页仅在左上方印方块、方向箭头、页码和正反面标记。手动翻纸时，将它作为 `files` 传给上一接口。沿装订边翻开，确认第 1、2 页和第 3、4 页分别在同一张纸上，每面的箭头朝上、方块位于左上角。
+无需请求体。返回 4 页 A4 PDF，每页只印一个向上箭头：前两页在左上角，后两页在右上角。手动翻纸时，将它作为 `files` 传给上一接口。沿装订边翻开，同一张纸两面的箭头应在同一侧，且都朝上。
 
 ```bash
 curl -X POST -o test.pdf http://localhost:8080/api/v1/print/test
