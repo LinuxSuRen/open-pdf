@@ -13,6 +13,7 @@ import (
 
 	"github.com/linuxsuren/open-pdf/internal/buildinfo"
 	"github.com/linuxsuren/open-pdf/internal/config"
+	"github.com/linuxsuren/open-pdf/internal/printing"
 	webpkg "github.com/linuxsuren/open-pdf/web"
 )
 
@@ -21,9 +22,10 @@ var webui fs.FS = webpkg.Dist()
 
 // Server wires the HTTP routes and holds shared dependencies.
 type Server struct {
-	cfg *config.Config
-	log *slog.Logger
-	mux *http.ServeMux
+	cfg      *config.Config
+	log      *slog.Logger
+	mux      *http.ServeMux
+	printers printService
 }
 
 // New creates the server and registers all routes.
@@ -31,7 +33,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Server, error) {
 	if err := os.MkdirAll(cfg.TempDir, 0o755); err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: log, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, log: log, mux: http.NewServeMux(), printers: printing.System{}}
 	s.routes()
 	return s, nil
 }
@@ -51,6 +53,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /healthz", s.handleHealth)
 	m.HandleFunc("GET /api/v1/version", s.handleVersion)
 	m.HandleFunc("POST /api/v1/merge", s.requireJSON(s.handleMerge))
+	m.HandleFunc("GET /api/v1/printers", s.requireJSON(s.handlePrinters))
+	m.HandleFunc("POST /api/v1/print/submit", s.requireJSON(s.handlePrintSubmit))
 	m.HandleFunc("POST /api/v1/print/duplex", s.requireJSON(s.handleDuplex))
 	m.HandleFunc("POST /api/v1/print/test", s.requireJSON(s.handlePrintTest))
 	m.HandleFunc("POST /api/v1/split", s.requireJSON(s.handleSplit))
@@ -102,6 +106,8 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 			"GET  /healthz",
 			"GET  /api/v1/version",
 			"POST /api/v1/merge",
+			"GET  /api/v1/printers",
+			"POST /api/v1/print/submit",
 			"POST /api/v1/print/duplex",
 			"POST /api/v1/print/test",
 			"POST /api/v1/split",
@@ -125,6 +131,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// A page with a real print button must not be embedded by other origins.
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
@@ -160,6 +168,8 @@ var knownRoutes = map[string][]string{
 	"/api":                 {"GET"},
 	"/api/v1/version":      {"GET"},
 	"/api/v1/merge":        {"POST"},
+	"/api/v1/printers":     {"GET"},
+	"/api/v1/print/submit": {"POST"},
 	"/api/v1/print/duplex": {"POST"},
 	"/api/v1/print/test":   {"POST"},
 	"/api/v1/split":        {"POST"},

@@ -109,6 +109,12 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 		allowed[strings.ToLower(o)] = true
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The regular API can allow arbitrary origins, but the system printer
+		// list and spooler must never be accessible to cross-origin scripts.
+		if r.URL.Path == "/api/v1/printers" || r.URL.Path == "/api/v1/print/submit" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		origin := r.Header.Get("Origin")
 		switch {
 		case allowAll:
