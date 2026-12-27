@@ -98,6 +98,9 @@ func (s *Server) handlePrintSubmit(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusUnprocessableEntity, "invalid_pdf", "无法读取打印文件，请重新生成预览")
 			return
 		}
+		if orient, err := pdfops.PageOrientation(job.Path); err == nil {
+			job.Landscape = orient == "landscape"
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
 		if err := s.printers.Submit(ctx, job); err != nil {
