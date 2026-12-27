@@ -2,7 +2,7 @@
 
 基于 [pdfcpu](https://github.com/pdfcpu/pdfcpu) 的 PDF 工具箱服务：**Go 后端 + Vue 3 Web 界面**，一个容器即可部署，提供合并、分割、压缩、水印、旋转、加密等常用 PDF 操作的 REST API。
 
-- 纯 Go 实现，无外部运行时依赖（无 LibreOffice / ImageMagick / Python）
+- PDF 处理为纯 Go 实现，不依赖 LibreOffice / ImageMagick / Python。本机直打可选用系统打印服务。
 - 自带 Web 界面（Vue 3 构建，嵌入二进制，离线可用）
 - 单文件 + 单容器部署，支持 amd64 / arm64
 - 完整 REST API，可独立于界面集成到你的系统
@@ -12,6 +12,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | 合并 | 多个 PDF 按顺序合并；PDF 与图片（PNG/JPG/WebP/TIFF）混合合并为一个 PDF，图片自动转为 A4 页面 |
+| 双面打印 | 先选打印机，按设备能力一次双面打印或分两遍单面打印，支持预览、翻纸指引和 4 页数字测试 |
 | 分割 | 每页一个文件 / 每 N 页一个文件 / 自定义页码范围（`1-3,5,8-`）；多结果自动打包 ZIP |
 | 压缩 | 无损结构优化：对象流 / xref 流压缩、重复内容流去重 |
 | 水印 | 文字水印（透明度、旋转、字号、颜色、方向、位置、指定页码）与图片水印 |
@@ -54,6 +55,16 @@ make build   # 需要先安装 Go 1.27+
 界面提供全部功能的操作面板：拖拽上传、文件排序、压缩前后体积对比、
 PDF 信息卡片、API 令牌配置（右上角「接入令牌」，保存在浏览器本地）。
 
+### 双面打印
+
+在 macOS 或 Linux 本机运行二进制，用 `localhost` 或回环地址访问。先在系统中添加打印机，并确认可使用 CUPS 的 `lpstat`、`lpoptions` 和 `lp`。**先选打印机**，再添加 PDF 或使用 4 页数字测试。选文件、改设置和预览都不会送印。
+
+- **设备支持自动双面**：选装订边，点击「打印双面」，一次提交给选定的打印机。
+- **设备只有单面能力或无法确认自动双面**：点击「打印正面」，等出纸完成，按提示整叠放回，再点「已翻纸，打印背面」。单页只印一次。不需要下载、解压或手动指定奇偶页。无法识别出纸面或顺序时，先用测试页校准。
+- **远程访问、Docker、Windows 或找不到可用队列**：普通网页不能读取客户端的打印机列表，改为调起浏览器打印窗口。分两遍时请在两个窗口选择同一台打印机，均使用单面、每张一页，不要额外勾选逆序。
+
+系统接受任务不代表已出纸。若提示超时或结果不确定，请先检查系统打印队列，避免重复打印。
+
 开发模式（前端热更新，代理到本地 8080 后端）：
 
 ```bash
@@ -63,7 +74,7 @@ cd web && npm install && npm run dev   # 前端 http://localhost:5173
 
 ## REST API
 
-所有操作端点均为 `POST multipart/form-data`，返回结果文件（`application/pdf` 或 `application/zip`）或 JSON。错误统一为：
+文件上传使用 `POST multipart/form-data`，返回结果文件（`application/pdf` 或 `application/zip`）或 JSON。错误统一为：
 
 ```json
 { "error": { "code": "invalid_pdf", "message": "..." } }
@@ -73,6 +84,7 @@ cd web && npm install && npm run dev   # 前端 http://localhost:5173
 | --- | --- |
 | 400 | 缺少参数 / 请求格式错误 |
 | 401 | 未携带或错误的 Bearer Token（启用鉴权时） |
+| 403 | 不允许访问本机打印服务 |
 | 405 | HTTP 方法错误 |
 | 413 | 超出上传体积 / 文件数量限制 |
 | 415 | 不支持的文件类型 |
@@ -88,6 +100,57 @@ cd web && npm install && npm run dev   # 前端 http://localhost:5173
 ```bash
 curl -o merged.pdf -F files=@a.pdf -F files=@b.pdf -F files=@photo.png \
   http://localhost:8080/api/v1/merge
+```
+
+### GET /api/v1/printers — 查询本机打印机
+
+设备查询和送印仅限本机同源，均需 `X-Open-PDF-Print: 1`，仍遵守已配置的令牌鉴权。返回 `available` 和 `printers`。设备字段为 `id`、`name`、`duplex`（`auto` / `manual` / `unknown`），可选 `bindings`、`face`、`order`。非本机、服务不可用或无队列时返回 `{"available":false,"printers":[]}`。不会向远程客户端提供服务端的设备名。
+
+```bash
+curl -H 'X-Open-PDF-Print: 1' http://localhost:8080/api/v1/printers
+```
+
+### POST /api/v1/print/submit — 将一份 PDF 送入系统队列
+
+**有实际打印副作用。** 必须携带与本机页面完全一致的 `Origin` 及上述请求头。`file` 为本遍预览的 PDF，`printer_id` 为系统返回的队列 ID，`pass` 为 `duplex`、`front`、`back` 或 `single`，`binding` 为 `long` 或 `short`。服务端会重新检查目标队列，不接受自定义命令、地址或文件路径。成功返回 `202 {"status":"queued"}`，不代表纸张已印出。每次只投递一遍，临时 PDF 在请求结束时清理，不自动重试。
+
+### POST /api/v1/print/duplex — 双面打印准备
+
+此接口仅生成文件，不提交打印。Web 界面根据所选设备填写下列字段，在内存中取得每一遍的预览 PDF；程序调用方仍可独立使用原文件接口。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `files` | file（可多个） | 仅 PDF，按上传顺序连续合并，文件之间不补白 |
+| `mode` | string | `auto` 默认，返回一个 PDF；`manual` 返回翻纸套件 ZIP |
+| `fill_blank` | string | `auto` 默认，总页数为奇数时在末尾补一页同尺寸空白；`never` 不补 |
+| `face` | string | 第一遍出纸时印刷面朝 `down` 下方（默认）或 `up` 上方 |
+| `order` | string | 第一遍实际出纸顺序，`forward` 首页先出（默认），`reverse` 末页先出，已包含驱动的影响 |
+| `binding` | string | `long` 长边翻页（默认）或 `short` 短边翻页；用于放纸指引，不旋转 PDF |
+
+```bash
+curl -o duplex.pdf -F files=@a.pdf -F files=@b.pdf http://localhost:8080/api/v1/print/duplex
+curl -o duplex.zip -F files=@a.pdf -F mode=manual -F face=up -F order=reverse \
+  -F binding=short http://localhost:8080/api/v1/print/duplex
+```
+
+手动套件含 `奇数页.pdf`、`偶数页.pdf` 和 `instructions.json`，其中 `steps` 给出完整离线步骤，`refeed` 只包含两次打印之间的放纸提示。手动模式只有一页时，无需补白或翻纸，套件省略偶数页文件。
+
+以 5 页为例，第一遍始终打印 1、3、5。下表假定纸盒从顶部取纸、打印朝上的一面，且第二遍按偶数页文件的顺序实际送印：
+
+| 第一遍印刷面 | 首页先出时的偶数页文件 | 末页先出时的偶数页文件 | 放回方式 |
+| --- | --- | --- | --- |
+| 朝下 | 空白、4、2 | 2、4、空白 | 空白面朝上，整叠保持原序 |
+| 朝上 | 2、4、空白 | 空白、4、2 | 沿装订边整叠翻面一次，空白面朝上 |
+
+两遍均选单面、每张一页，勿额外开启逆序。**补白时关闭「跳过空白页」；不补白时先抽出印有第 5 页的纸，打完再放回文末。** 核对指引中的第二遍首张进纸页码。若驱动强制逆序或纸盒取纸方向不同，请先用测试页校准。
+
+### POST /api/v1/print/test — 双面打印测试页
+
+无需请求体。返回 4 页 A4 PDF，每页只印一个数字：1、2 在左上角，3、4 在右上角。手动翻纸时，将它作为 `files` 传给上一接口。按所选装订方式翻开（长边像翻书，短边像翻台历），**1 的背面应是 2，3 的背面应是 4，数字都应正立。** 若背面倒置，检查放回纸盒时的页顶方向，不要再额外旋转 PDF。
+
+```bash
+curl -X POST -o test.pdf http://localhost:8080/api/v1/print/test
+curl -F files=@test.pdf -F mode=manual -o test.zip http://localhost:8080/api/v1/print/duplex
 ```
 
 ### POST /api/v1/split — 分割
@@ -296,4 +359,4 @@ web/                Vue 3 前端（构建产物嵌入二进制）
 
 ## 许可证
 
-[Apache-2.0](LICENSE)。底层 PDF 引擎为 [pdfcpu](https://github.com/pdfcpu/pdfcpu)（Apache-2.0）。
+[Apache-2.0](LICENSE)。底层 PDF 引擎为 [pdfcpu](https://github.com/pdfcpu/pdfcpu)（Apache-2.0）。手动翻纸套件预览按需加载 [zip.js](https://github.com/gildas-lormeau/zip.js)，前端依赖的[许可声明](web/dist/assets/licenses.md)随构建产物分发。
