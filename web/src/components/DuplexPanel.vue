@@ -39,6 +39,7 @@ const bindings = computed(() => !manual.value && printer.value.bindings?.length
   ? printer.value.bindings : ['long', 'short'])
 const binding = ref('long')
 const fill = ref('auto')
+const testOrientation = ref('portrait')
 const face = ref('down')
 const order = ref('forward')
 const calibrated = ref(false)
@@ -137,7 +138,7 @@ async function prepare(test = false) {
   }, test ? 15_000 : 300_000)
   try {
     if (test) {
-      const sample = await postForBlob('/api/v1/print/test', { signal })
+      const sample = await postForBlob(`/api/v1/print/test?orientation=${testOrientation.value}`, { signal })
       if (signal.aborted) return
       sampleFile.value = new File([sample.blob], '双面测试.pdf', { type: 'application/pdf' })
       files.value = [sampleFile.value]
@@ -317,6 +318,9 @@ function retryDialog(event) {
             </details>
             <div v-if="!files.length" class="row test">
               <button class="ghost" @click="prepare(true)">用 4 页测试翻纸</button>
+              <select v-model="testOrientation" aria-label="测试页方向">
+                <option value="portrait">竖版</option><option value="landscape">横版</option>
+              </select>
               <span>只需两张 A4 纸</span>
             </div>
           </template>

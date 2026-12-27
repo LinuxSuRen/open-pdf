@@ -179,8 +179,13 @@ func packDuplex(archive string, out pdfops.DuplexResult, guide printInstructions
 
 func (s *Server) handlePrintTest(w http.ResponseWriter, r *http.Request) {
 	s.withRequestDir(w, r, func(dir string) {
+		orientation := r.URL.Query().Get("orientation")
+		if orientation != "" && orientation != "portrait" && orientation != "landscape" {
+			writeError(w, r, http.StatusBadRequest, "invalid_parameter", "方向仅支持 portrait 或 landscape")
+			return
+		}
 		path := filepath.Join(dir, "duplex-test.pdf")
-		if err := pdfops.RenderPrintTest(path); err != nil {
+		if err := pdfops.RenderPrintTest(path, orientation); err != nil {
 			s.log.Error("render duplex test", "err", err)
 			writeError(w, r, http.StatusInternalServerError, "render_failed", "无法生成测试页，请稍后重试")
 			return

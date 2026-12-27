@@ -35,6 +35,10 @@ type Printer struct {
 // Job.Path is the validated PDF staged by the server, not a client path.
 type Job struct {
 	PrinterID, Pass, Binding, Path string
+	// Landscape requests an explicit landscape orientation. The spooler
+	// otherwise assumes the printer's default (usually portrait) and rotates
+	// a landscape PDF to fit, clipping or shrinking it.
+	Landscape bool
 }
 
 // System's zero value uses the host's CUPS tools. Tests inject a runner.
@@ -106,6 +110,11 @@ func (s System) Submit(ctx context.Context, job Job) error {
 	// don't apply a saved odd/even filter to the split document a second time.
 	args := []string{"-d", job.PrinterID, "-n", "1", "-o", "document-format=application/pdf",
 		"-o", "number-up=1", "-o", "page-set=all", "-o", "sides=" + sides}
+	if job.Landscape {
+		// Match the PDF's media box so the driver rotates the page instead of
+		// defaulting to portrait and clipping or shrinking landscape content.
+		args = append(args, "-o", "orientation-requested=4")
+	}
 	if job.Pass == "back" {
 		// The prepared back PDF already accounts for first-pass defaults.
 		args = append(args, "-o", "outputorder=normal")

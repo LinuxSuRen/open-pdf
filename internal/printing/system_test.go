@@ -162,12 +162,14 @@ func TestSubmit(t *testing.T) {
 	path := stagePDF(t)
 	for _, tc := range []struct {
 		pass, binding, options string
+		landscape              bool
 	}{
-		{"front", "short", "sides=one-sided"},
-		{"back", "long", "sides=one-sided -o outputorder=normal"},
-		{"single", "long", "sides=one-sided"},
-		{"duplex", "long", "sides=two-sided-long-edge"},
-		{"duplex", "short", "sides=two-sided-short-edge"},
+		{"front", "short", "sides=one-sided", false},
+		{"back", "long", "sides=one-sided -o outputorder=normal", false},
+		{"single", "long", "sides=one-sided", false},
+		{"duplex", "long", "sides=two-sided-long-edge", false},
+		{"duplex", "short", "sides=two-sided-short-edge", false},
+		{"front", "long", "sides=one-sided -o orientation-requested=4", true},
 	} {
 		t.Run(tc.pass+"/"+tc.binding, func(t *testing.T) {
 			calls := []call{{"lpstat -p", queues, nil}}
@@ -175,7 +177,7 @@ func TestSubmit(t *testing.T) {
 				calls = append(calls, call{"lpoptions -p Office -l", duplex, nil}, call{"lpoptions -p Office", "", nil})
 			}
 			calls = append(calls, call{printOffice + tc.options, "", nil})
-			if err := fake(t, calls...).Submit(t.Context(), Job{"Office", tc.pass, tc.binding, path}); err != nil {
+			if err := fake(t, calls...).Submit(t.Context(), Job{"Office", tc.pass, tc.binding, path, tc.landscape}); err != nil {
 				t.Fatalf("Submit: %v", err)
 			}
 		})
@@ -185,21 +187,21 @@ func TestSubmit(t *testing.T) {
 func TestRejectUntrustedJob(t *testing.T) {
 	path := stagePDF(t)
 	for _, id := range []string{"", "-hhost", "-o", "Office -n 2", "Office;cmd", "Office\n", "Office/a", "a@host", "ipp://host/q", "../Office"} {
-		if err := fake(t).Submit(t.Context(), Job{id, "front", "long", path}); err != ErrPrinter {
+		if err := fake(t).Submit(t.Context(), Job{id, "front", "long", path, false}); err != ErrPrinter {
 			t.Errorf("id %q: %v", id, err)
 		}
 	}
 	for _, job := range []Job{
-		{"Office", "front -o raw", "long", path},
-		{"Office", "duplex", "long-edge -n 99", path},
-		{"Office", "back", "", path},
+		{"Office", "front -o raw", "long", path, false},
+		{"Office", "duplex", "long-edge -n 99", path, false},
+		{"Office", "back", "", path, false},
 	} {
 		if err := fake(t).Submit(t.Context(), job); err != ErrUnsupported {
 			t.Errorf("invalid options: %v", err)
 		}
 	}
 	s := fake(t, call{"lpstat -p", queues, nil})
-	if err := s.Submit(t.Context(), Job{"Forged", "front", "long", path}); err != ErrPrinter {
+	if err := s.Submit(t.Context(), Job{"Forged", "front", "long", path, false}); err != ErrPrinter {
 		t.Errorf("unlisted printer: %v", err)
 	}
 }
@@ -218,7 +220,7 @@ func TestRevalidateQueueAndBinding(t *testing.T) {
 	if err != nil || len(ps) != 1 || !slices.Contains(ps[0].Bindings, "short") {
 		t.Fatalf("original queue not discovered: %v, %v", ps, err)
 	}
-	job := Job{"Office", "duplex", "short", stagePDF(t)}
+	job := Job{"Office", "duplex", "short", stagePDF(t), false}
 	if err := s.Submit(t.Context(), job); err != ErrUnsupported {
 		t.Errorf("stale binding: %v", err)
 	}
@@ -228,7 +230,7 @@ func TestRevalidateQueueAndBinding(t *testing.T) {
 }
 
 func TestSubmissionFailureNeverRetriesOrLeaksData(t *testing.T) {
-	job := Job{"Office", "front", "long", stagePDF(t)}
+	job := Job{"Office", "front", "long", stagePDF(t), false}
 	for _, tc := range []struct{ cause, want error }{
 		{errors.New("smb://account:password@host"), errCommand},
 		{context.DeadlineExceeded, context.DeadlineExceeded},

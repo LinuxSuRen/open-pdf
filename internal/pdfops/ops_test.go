@@ -538,3 +538,26 @@ func TestPipeline(t *testing.T) {
 		t.Fatal("final file lost its watermark")
 	}
 }
+
+func TestPageOrientation(t *testing.T) {
+	dir := t.TempDir()
+	port := filepath.Join(dir, "port.pdf")
+	if err := RenderMarkdown(port, MarkdownOptions{Source: []byte("竖"), PageSize: "a4"}); err != nil {
+		t.Fatal(err)
+	}
+	land := filepath.Join(dir, "land.pdf")
+	if err := RenderMarkdown(land, MarkdownOptions{Source: []byte("横"), PageSize: "a4", Orientation: "landscape"}); err != nil {
+		t.Fatal(err)
+	}
+	mixed := filepath.Join(dir, "mixed.pdf")
+	if err := Merge([]string{port, land}, mixed); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, want string }{
+		{port, "portrait"}, {land, "landscape"}, {mixed, "mixed"},
+	} {
+		if got, err := PageOrientation(tc.path); err != nil || got != tc.want {
+			t.Fatalf("PageOrientation(%s) = %q, %v; want %q", tc.path, got, err, tc.want)
+		}
+	}
+}
