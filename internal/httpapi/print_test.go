@@ -83,13 +83,13 @@ func TestManualDuplexKit(t *testing.T) {
 		face, order, fill, odd, even, first string
 	}{
 		{5, "down", "forward", "auto", "135", "042", "第 5 页"},
-		{5, "up", "reverse", "auto", "135", "240", "第 1 页"},
+		{5, "up", "reverse", "auto", "135", "042", "第 5 页"},
 		{5, "down", "reverse", "auto", "135", "240", "第 1 页"},
-		{5, "up", "forward", "auto", "135", "042", "第 5 页"},
+		{5, "up", "forward", "auto", "135", "240", "第 1 页"},
 		{5, "down", "forward", "never", "135", "42", "第 3 页"},
-		{5, "up", "forward", "never", "135", "42", "第 3 页"},
+		{5, "up", "forward", "never", "135", "24", "第 1 页"},
 		{4, "down", "forward", "never", "13", "42", "第 3 页"},
-		{4, "up", "forward", "auto", "13", "42", "第 3 页"},
+		{4, "up", "forward", "auto", "13", "24", "第 1 页"},
 		{1, "down", "forward", "never", "1", "", "单页无需翻纸"},
 		{1, "down", "forward", "auto", "1", "", "单页无需翻纸"},
 	} {

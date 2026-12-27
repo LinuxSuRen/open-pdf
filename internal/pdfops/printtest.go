@@ -19,24 +19,21 @@ func RenderPrintTest(outFile string) error {
 	if err := pdf.AddTTFFontData(mdFontFamily, mdFontRegular); err != nil {
 		return fail("font", err)
 	}
-	if err := pdf.SetFont(mdFontFamily, "", 36); err != nil {
+	if err := pdf.SetFont(mdFontFamily, "", defaultFontSize); err != nil {
 		return fail("font", err)
 	}
 
-	// Keep 1/2 in the upper left and 3/4 in the upper right when read upright.
-	const inset, baseline = 42.0, 68.0
+	// Word-style footer: each side shows its page number centered near the
+	// bottom, at the default body size.
+	const baseline = 68.0
 	for page := 1; page <= 4; page++ {
 		pdf.AddPage()
 		digit := strconv.Itoa(page)
-		x := inset
-		if page > 2 {
-			width, err := pdf.MeasureTextWidth(digit)
-			if err != nil {
-				return fail("measure", err)
-			}
-			x = paper.W - inset - width
+		width, err := pdf.MeasureTextWidth(digit)
+		if err != nil {
+			return fail("measure", err)
 		}
-		pdf.SetXY(x, baseline)
+		pdf.SetXY((paper.W-width)/2, paper.H-baseline)
 		if err := pdf.Text(digit); err != nil {
 			return fail("number", err)
 		}

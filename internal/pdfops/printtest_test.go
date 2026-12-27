@@ -56,13 +56,14 @@ func TestRenderPrintTest(t *testing.T) {
 		if _, err := fmt.Sscanf(ops, "BT %f %f TD", &x, &y); err != nil {
 			t.Fatalf("page %d: invalid text position %q: %v", page, ops, err)
 		}
-		inset := x
-		if page > 2 {
-			inset = box.Width() - x
+		// Centered footer: the glyph sits near the bottom of the page.
+		if y < 30 || y > 72 {
+			t.Errorf("page %d: number not in the bottom footer band: %s", page, ops)
 		}
-		top := box.Height() - y
-		if top < 30 || top > 72 || inset < 30 || inset > 72 {
-			t.Errorf("page %d: number in wrong corner: %s", page, ops)
+		// Centered horizontally: the left edge of a single narrow digit sits
+		// just left of the page midpoint.
+		if math.Abs(x-box.Width()/2) > 30 {
+			t.Errorf("page %d: number not centered: %s", page, ops)
 		}
 	}
 }

@@ -58,7 +58,7 @@ func fake(t *testing.T, calls ...call) System {
 			t.Fatal("document passed to discovery command")
 		}
 		return []byte(want.stdout), want.err
-	}}
+	}, online: func(context.Context, string) bool { return true }}
 }
 
 func stagePDF(t *testing.T) string {
@@ -78,7 +78,9 @@ printer ipp://example.com is idle.
 printer Queue/instance is idle.
 printer bad@host is idle.
 printer bad;other is idle.
-printer 标签 disabled since yesterday -
+printer 标签 is idle. enabled since yesterday
+printer Offline-1 is disabled since yesterday -
+打印机Offline-2禁用，禁用时间始于昨天 -
     printer Forged is idle.
 printer Desk now printing Desk-1.
 `
@@ -98,6 +100,23 @@ printer Desk now printing Desk-1.
 		{ID: "标签", Name: "标签", Duplex: "auto", Bindings: []string{"short"}},
 		{ID: "Desk", Name: "Desk", Duplex: "unknown"},
 	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("List() = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestListSkipsOffline(t *testing.T) {
+	const status = `printer Online is idle. enabled since yesterday
+printer Offline is idle. enabled since yesterday
+`
+	s := fake(t,
+		call{"lpstat -p", status, nil},
+		call{"lpoptions -p Online -l", duplex, nil},
+		call{"lpoptions -p Online", "sides=one-sided", nil},
+	)
+	s.online = func(_ context.Context, id string) bool { return id == "Online" }
+	got, err := s.List(t.Context())
+	want := []Printer{{ID: "Online", Name: "Online", Duplex: "auto", Bindings: []string{"long", "short"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("List() = %+v, %v; want %+v", got, err, want)
 	}
@@ -267,6 +286,25 @@ func TestPpdOrder(t *testing.T) {
 	for _, tc := range cases {
 		if got := ppdOrder([]byte(tc.ppd)); got != tc.want {
 			t.Errorf("ppdOrder(%q) = %q, want %q", tc.ppd, got, tc.want)
+		}
+	}
+}
+
+func TestQueueOnline(t *testing.T) {
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"printer Office is idle.", true},
+		{"打印机HP_X闲置，启用时间始于Tue Sep 29 2026", true},
+		{"printer Desk now printing Desk-1.", true},
+		{"printer Offline is disabled since yesterday -", false},
+		{"打印机Offline禁用，禁用时间始于昨天 -", false},
+		{"", true},
+	}
+	for _, tc := range cases {
+		if got := queueOnline(tc.line); got != tc.want {
+			t.Errorf("queueOnline(%q) = %v, want %v", tc.line, got, tc.want)
 		}
 	}
 }

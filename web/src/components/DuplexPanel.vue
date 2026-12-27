@@ -181,12 +181,23 @@ const step = ref('start') // start → flip → done, or start → done
 const submitting = ref(false)
 const uncertain = ref(false)
 const locked = computed(() => preparing.value || submitting.value || uncertain.value || step.value !== 'start')
+// Face-up printers must print the back (even pages) first so the front (odd
+// pages) ends up on top of the final stack; face-down printers print front first.
+const faceUp = computed(() => face.value === 'up')
+const firstSide = computed(() => (faceUp.value ? 'back' : 'front'))
+const secondSide = computed(() => (faceUp.value ? 'front' : 'back'))
+const sideName = (pass) => (pass === 'front' ? '正面' : '背面')
+const firstSideName = computed(() => sideName(firstSide.value))
 const pass = computed(() => {
   if (!manual.value) return 'duplex'
   if (guide.value?.pages === 1) return 'single'
-  return step.value === 'flip' ? 'back' : 'front'
+  return step.value === 'flip' ? secondSide.value : firstSide.value
 })
-const labels = { duplex: '打印双面', front: '打印正面', back: '已翻纸，打印背面', single: '打印' }
+const passLabel = computed(() => {
+  if (pass.value === 'duplex') return '打印双面'
+  if (pass.value === 'single') return '打印'
+  return (step.value === 'flip' ? '已翻纸，打印' : '打印') + sideName(pass.value)
+})
 const target = computed(() => views.value[pass.value === 'back' ? 1 : 0])
 const canPrint = computed(() => !submitting.value && !uncertain.value && step.value !== 'done'
   && !!target.value && (!browser.value || !!target.value.frame))
@@ -194,8 +205,8 @@ const canPrint = computed(() => !submitting.value && !uncertain.value && step.va
 function advance() {
   error.value = ''
   uncertain.value = false
-  step.value = pass.value === 'front' ? 'flip' : 'done'
-  if (step.value === 'flip') active.value = 1
+  step.value = pass.value === secondSide.value ? 'done' : 'flip'
+  if (step.value === 'flip') active.value = secondSide.value === 'back' ? 1 : 0
 }
 function resetJob() {
   if (submitting.value) return
@@ -239,7 +250,7 @@ async function printCurrent(event) {
 function retryDialog(event) {
   if (event.detail > 1 || submitting.value) return
   step.value = step.value === 'done' && guide.value.pages > 1 ? 'flip' : 'start'
-  active.value = step.value === 'flip' ? 1 : 0
+  active.value = step.value === 'flip' ? (secondSide.value === 'back' ? 1 : 0) : 0
   printCurrent(event)
 }
 </script>
@@ -314,7 +325,7 @@ function retryDialog(event) {
         <div v-if="guide?.pages > 1" class="guide">
           <strong>共 {{ guide.pages }} 页{{ guide.blank_added ? '，另补 1 页空白' : '' }} · 偶数页{{ guide.reverse_even ? '倒序' : '正序' }}</strong>
           <template v-if="step === 'flip'">
-            <p role="status">{{ browser ? '浏览器无法确认打印结果。' : '正面已提交到打印队列。' }}请等正面全部印好，再按以下步骤放纸：</p>
+            <p role="status">{{ browser ? '浏览器无法确认打印结果。' : firstSideName + '已提交到打印队列。' }}请等{{ firstSideName }}全部印好，再按以下步骤放纸：</p>
             <ol><li v-for="line in guide.refeed" :key="line">{{ line }}</li></ol>
           </template>
         </div>
@@ -326,11 +337,11 @@ function retryDialog(event) {
           <button v-if="preparing" class="ghost" @click="clearPreview">取消准备</button>
           <button v-else-if="files.length && !views.length" class="ghost" @click="prepare()">重新生成预览</button>
           <template v-else-if="uncertain">
-            <button v-if="pass === 'front'" class="ghost" @click="advance">正面已印好</button>
+            <button v-if="pass === firstSide" class="ghost" @click="advance">{{ firstSideName }}已印好</button>
             <button class="ghost" @click="uncertain = false; error = ''">确认未入队，返回</button>
           </template>
           <button v-else-if="step !== 'done' && views.length" :key="pass" class="primary" :disabled="!canPrint" @click="printCurrent">
-            <span v-if="submitting" class="spinner"></span>{{ submitting ? '提交中…' : labels[pass] }}
+            <span v-if="submitting" class="spinner"></span>{{ submitting ? '提交中…' : passLabel }}
           </button>
           <button v-if="browser && step !== 'start'" class="ghost" @click="retryDialog">
             已取消，重试{{ step === 'flip' ? '正面' : guide.pages === 1 ? '' : '背面' }}

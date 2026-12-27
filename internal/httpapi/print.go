@@ -37,16 +37,15 @@ func parseDuplexProfile(v url.Values) (duplexProfile, bool) {
 }
 
 // reverseEven reports whether the back pass must be emitted in reverse page
-// order. A forward-delivery printer (first page out first) leaves page 1 at
-// the bottom of the stack, so its back pass runs in reverse; a
-// reverse-delivery printer leaves page 1 on top and keeps the back pass
-// forward.
+// order. After the front pass the reinserted stack feeds its last sheet
+// first, so printers with natural output order (face-down + forward, or
+// face-up + reverse) need the back pass reversed; the mirrored combinations
+// keep it forward.
 //
-// Verified on real hardware: HP LaserJet MFP M132nw (forward) needs reversed;
-// HP Smart Tank 510 (reverse) needs forward. The old rule mapped the tank's
-// up+reverse to reversed, which printed it in the wrong order.
+// Verified on real hardware: HP LaserJet MFP M132nw (down + forward) and
+// HP Smart Tank 510 (up + reverse) both need reversed.
 func (p duplexProfile) reverseEven() bool {
-	return p.Order == "forward"
+	return (p.Face == "down" && p.Order == "forward") || (p.Face == "up" && p.Order == "reverse")
 }
 
 type printInstructions struct {
@@ -82,6 +81,10 @@ func (p duplexProfile) instructions(out pdfops.DuplexResult) printInstructions {
 	if p.Binding == "short" {
 		edge = "短边"
 	}
+	firstFile, secondFile := "奇数页.pdf", "偶数页.pdf"
+	if p.Face == "up" {
+		firstFile, secondFile = secondFile, firstFile
+	}
 	if p.Face == "up" {
 		guide.Refeed = append(guide.Refeed, "印刷面朝上：将整叠纸沿"+edge+"翻面一次，空白面朝上放回，不要逐张倒序。")
 	} else {
@@ -91,7 +94,7 @@ func (p duplexProfile) instructions(out pdfops.DuplexResult) printInstructions {
 	// needs just the physical steps between two system print jobs.
 	guide.Steps = []string{
 		"以下按从顶部取纸、打印朝上的一面说明。" + firstSheet + "不确定时先用测试页校准。",
-		"按文件顺序打印「奇数页.pdf」。两遍都选单面、每张一页，已考虑驱动的出纸顺序，不要再勾选「逆序」。",
+		"按文件顺序打印「" + firstFile + "」。两遍都选单面、每张一页，已考虑驱动的出纸顺序，不要再勾选「逆序」。",
 	}
 	guide.Steps = append(guide.Steps, guide.Refeed...)
 	guide.Refeed = append(guide.Refeed, firstSheet+"以上按从顶部取纸、打印朝上的一面说明。")
@@ -104,7 +107,7 @@ func (p duplexProfile) instructions(out pdfops.DuplexResult) printInstructions {
 		guide.Refeed = append(guide.Refeed, blank)
 		guide.Steps = append(guide.Steps, blank)
 	}
-	guide.Steps = append(guide.Steps, "按文件顺序单面打印「偶数页.pdf」。", "使用测试页时沿"+edge+"翻开，1 的背面应是 2，3 的背面应是 4，数字都应正立。")
+	guide.Steps = append(guide.Steps, "按文件顺序单面打印「"+secondFile+"」。", "使用测试页时沿"+edge+"翻开，1 的背面应是 2，3 的背面应是 4，数字都应正立。")
 	return guide
 }
 

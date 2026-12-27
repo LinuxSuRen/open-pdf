@@ -39,7 +39,8 @@ type Job struct {
 
 // System's zero value uses the host's CUPS tools. Tests inject a runner.
 type System struct {
-	run func(context.Context, io.Reader, string, ...string) ([]byte, error)
+	run    func(context.Context, io.Reader, string, ...string) ([]byte, error)
+	online func(context.Context, string) bool
 }
 
 func (s System) List(ctx context.Context) ([]Printer, error) {
@@ -49,8 +50,15 @@ func (s System) List(ctx context.Context) ([]Printer, error) {
 	if err != nil {
 		return nil, err
 	}
+	online := s.online
+	if online == nil {
+		online = func(ctx context.Context, id string) bool { return s.cupsOnline(ctx, id) }
+	}
 	printers := make([]Printer, 0, len(ids))
 	for _, id := range ids {
+		if !online(ctx, id) {
+			continue
+		}
 		p, err := s.printer(ctx, id)
 		if err != nil {
 			return nil, err
@@ -139,6 +147,29 @@ func queueNameFromLine(line string) (string, bool) {
 	return name, name != "" && validQueue.MatchString(name)
 }
 
+// offlineRe matches the localized "disabled" state word in an lpstat status
+// line. Idle and processing queues are online; a missing match also counts
+// as online so an unknown locale never hides a printer.
+var offlineRe = regexp.MustCompile(`(?i)\bdisabled\b|禁用`)
+
+func queueOnline(line string) bool {
+	return !offlineRe.MatchString(line)
+}
+
+// offlineReasons match the state-reasons CUPS reports for an unreachable
+// device. lpstat still says "idle" for a disconnected queue, so we ask
+// ipptool for printer-state-reasons: "none" means healthy, these mean offline.
+var offlineReasons = regexp.MustCompile(`printer-state-reasons[^=]*=\s*(offline-report|connecting-to-device)`)
+
+func (s System) cupsOnline(ctx context.Context, id string) bool {
+	out, err := s.command(ctx, nil, "ipptool", "-t", "-v", "ipp://localhost/printers/"+id, "get-printer-attributes.test")
+	if err != nil {
+		// Can't determine the state; keep the printer rather than hide it.
+		return true
+	}
+	return !offlineReasons.MatchString(out)
+}
+
 func (s System) queues(ctx context.Context) ([]string, error) {
 	if s.run == nil {
 		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -158,6 +189,10 @@ func (s System) queues(ctx context.Context) ([]string, error) {
 	for line := range strings.Lines(status) {
 		// Indented lines continue the previous queue's status, not a new one.
 		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		// Only list online queues (idle/processing), not disabled ones.
+		if !queueOnline(line) {
 			continue
 		}
 		id, ok := queueNameFromLine(line)
@@ -256,11 +291,16 @@ func (s System) command(ctx context.Context, stdin io.Reader, name string, args 
 
 func runCUPS(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
 	// Ignore remote CUPS server settings; installed queues may themselves
-	// route to network printers, but the scheduler must be local.
+	// route to network printers, but the scheduler must be local. Prefer the
+	// local domain socket: macOS keeps it at /var/run/cupsd, Linux at
+	// /var/run/cups/cups.sock. CUPS_SERVER=localhost:631 breaks on macOS
+	// (lpstat reports "Bad file descriptor").
 	server := "localhost:631"
-	const socket = "/var/run/cups/cups.sock"
-	if info, err := os.Stat(socket); err == nil && info.Mode()&os.ModeSocket != 0 {
-		server = socket
+	for _, socket := range []string{"/var/run/cups/cups.sock", "/var/run/cupsd", "/private/var/run/cupsd"} {
+		if info, err := os.Stat(socket); err == nil && info.Mode()&os.ModeSocket != 0 {
+			server = socket
+			break
+		}
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C", "CUPS_SERVER="+server)
