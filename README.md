@@ -4,7 +4,7 @@
 
 - PDF 处理为纯 Go 实现，不依赖 LibreOffice / ImageMagick / Python。本机直打可选用系统打印服务。
 - 自带 Web 界面（Vue 3 构建，嵌入二进制，离线可用）
-- 单文件 + 单容器部署，支持 amd64 / arm64
+- 单文件 + 单容器部署，支持 amd64 / arm64 / armv6 / armv7（覆盖树莓派全系列）
 - 完整 REST API，可独立于界面集成到你的系统
 
 ## 功能
@@ -48,7 +48,10 @@ make build   # 需要先安装 Go 1.27+
 重新构建前端（改动 `web/` 后）：`make web`（需要 Node 20+）。
 
 也可以直接从 [GitHub Releases](https://github.com/linuxsuren/open-pdf/releases) 下载对应平台的
-二进制（linux/darwin × amd64/arm64、windows/amd64，发布时由 CI 自动构建并附带 sha256 校验）。
+二进制（linux × amd64/arm64/armv6/armv7、darwin × amd64/arm64、windows/amd64，发布时由 CI
+自动构建并附带 sha256 校验）。
+
+树莓派选择：Pi 1 / Zero 用 `armv6`；Pi 2 及 32 位 Pi 3/4/5 用 `armv7`；64 位 Pi 3/4/5 用 `arm64`。
 
 ## Web 界面
 
@@ -325,7 +328,7 @@ docker build \
 多架构构建：
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 \
+docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 \
   -t yourrepo/open-pdf:latest --push .
 ```
 

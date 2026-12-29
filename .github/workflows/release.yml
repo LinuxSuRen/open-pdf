@@ -18,11 +18,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: linux, arch: amd64 }
-          - { os: linux, arch: arm64 }
-          - { os: darwin, arch: amd64 }
-          - { os: darwin, arch: arm64 }
-          - { os: windows, arch: amd64 }
+          - { os: linux, arch: amd64, goarch: amd64 }
+          - { os: linux, arch: arm64, goarch: arm64 }
+          # 树莓派：armv6 覆盖 Pi 1 / Zero，armv7 覆盖 Pi 2 及 32 位 Pi 3/4/5，
+          # arm64 覆盖 64 位 Pi 3/4/5 / Zero 2。
+          - { os: linux, arch: armv6, goarch: arm, goarm: "6" }
+          - { os: linux, arch: armv7, goarch: arm, goarm: "7" }
+          - { os: darwin, arch: amd64, goarch: amd64 }
+          - { os: darwin, arch: arm64, goarch: arm64 }
+          - { os: windows, arch: amd64, goarch: amd64 }
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +48,8 @@ jobs:
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.os }}
-          GOARCH: ${{ matrix.arch }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME}"
