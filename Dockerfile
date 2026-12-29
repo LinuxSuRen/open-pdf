@@ -48,6 +48,8 @@ FROM scratch
 COPY --from=build /out/open-pdf /usr/local/bin/open-pdf
 COPY --from=build --chown=65534:65534 /out/tmp /tmp
 ENV OPEN_PDF_ADDR=:8080
+# The container has no browser or graphical session; never try to open one.
+ENV OPEN_PDF_OPEN_BROWSER=false
 EXPOSE 8080
 USER 65534:65534
 HEALTHCHECK --interval=30s --timeout=5s --start-period=3s --retries=3 \

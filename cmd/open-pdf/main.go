@@ -18,6 +18,7 @@ import (
 	"github.com/linuxsuren/open-pdf/internal/config"
 	"github.com/linuxsuren/open-pdf/internal/httpapi"
 	"github.com/linuxsuren/open-pdf/internal/listenport"
+	"github.com/linuxsuren/open-pdf/internal/openbrowser"
 )
 
 func main() {
@@ -99,6 +100,10 @@ func main() {
 		}
 	}()
 
+	if cfg.OpenBrowser {
+		go openBrowserWhenReady(log, openbrowser.LocalURL(listenRes.Addr))
+	}
+
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -125,6 +130,48 @@ func newLogger(cfg *config.Config) *slog.Logger {
 		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 	}
 	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
+
+// openBrowserWhenReady waits briefly for the server to answer /healthz, then
+// opens the system browser. Failures only log a warning: a missing browser or
+// headless host must never stop the server.
+func openBrowserWhenReady(log *slog.Logger, url string) {
+	if !waitHealthy(url) {
+		log.Warn("自动打开浏览器：服务未就绪，已跳过", "url", url)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := openbrowser.Open(ctx, url); err != nil {
+		if errors.Is(err, openbrowser.ErrNoDisplay) {
+			log.Debug("自动打开浏览器：无图形界面，已跳过")
+			return
+		}
+		log.Warn("自动打开浏览器失败", "url", url, "err", err)
+		return
+	}
+	log.Info("已打开浏览器", "url", url)
+}
+
+// waitHealthy polls the server's /healthz endpoint until it answers OK or a
+// short deadline passes.
+func waitHealthy(url string) bool {
+	client := &http.Client{Timeout: time.Second}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		resp, err := client.Get(url + "/healthz")
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // selfCheckHealth performs a local health probe, usable from minimal
