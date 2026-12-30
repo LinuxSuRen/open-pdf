@@ -29,7 +29,8 @@ jobs:
 
       - uses: docker/setup-qemu-action@v3
         with:
-          platforms: arm64
+          # arm 覆盖 32 位 ARM（arm/v7，树莓派 2 及 32 位 Pi 3/4/5）。
+          platforms: arm64,arm
 
       - uses: docker/setup-buildx-action@v3
 
@@ -73,7 +74,9 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          # 树莓派：arm/v7 覆盖 Pi 2 及 32 位 Pi 3/4/5；arm64 覆盖 64 位系统。
+          # Pi 1 / Zero 为 arm/v6，Alpine 基础镜像已不提供，请改用独立二进制。
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}

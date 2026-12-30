@@ -41,6 +41,13 @@ jobs:
             -ldflags "-s -w -X github.com/linuxsuren/open-pdf/internal/buildinfo.Version=${GITHUB_SHA::7}" \
             -o bin/open-pdf ./cmd/open-pdf
 
+      - name: Cross-compile smoke (armv6/armv7/arm64)
+        run: |
+          set -euo pipefail
+          GOOS=linux GOARCH=arm GOARM=6 go build -o /dev/null ./cmd/open-pdf
+          GOOS=linux GOARCH=arm GOARM=7 go build -o /dev/null ./cmd/open-pdf
+          GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/open-pdf
+
       - name: E2E
         run: scripts/e2e.sh bin/open-pdf
 
