@@ -28,17 +28,15 @@ func main() {
 		return
 	}
 
-	var (
-		showVersion bool
-		selfCheck   bool
-		addrFlag    string
-	)
-	flag.BoolVar(&showVersion, "version", false, "print version and exit")
-	flag.BoolVar(&selfCheck, "self-check", false, "probe GET /healthz on the configured address and exit (for container healthchecks)")
-	flag.StringVar(&addrFlag, "addr", "", "listen address (overrides OPEN_PDF_ADDR)")
-	flag.Parse()
+	cli, err := parseFlags(os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		os.Exit(2)
+	}
 
-	if showVersion {
+	if cli.showVersion {
 		fmt.Printf("open-pdf %s (commit %s, built %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
 		return
 	}
@@ -48,11 +46,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if addrFlag != "" {
-		cfg.Addr = addrFlag
+	if cli.addr != "" {
+		cfg.Addr = cli.addr
+	}
+	if cli.openBrowserSet {
+		cfg.OpenBrowser = cli.openBrowser
 	}
 
-	if selfCheck {
+	if cli.selfCheck {
 		if err := selfCheckHealth(cfg.Addr); err != nil {
 			fmt.Fprintf(os.Stderr, "self-check: %v\n", err)
 			os.Exit(1)
@@ -122,6 +123,36 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("shutdown complete")
+}
+
+type cliOptions struct {
+	showVersion    bool
+	selfCheck      bool
+	addr           string
+	openBrowser    bool
+	openBrowserSet bool
+}
+
+// parseFlags parses command-line options without applying environment-backed
+// defaults. The open-browser flag is tracked separately so an omitted flag
+// leaves OPEN_PDF_OPEN_BROWSER intact.
+func parseFlags(args []string) (cliOptions, error) {
+	var opts cliOptions
+	fs := flag.NewFlagSet("open-pdf", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.BoolVar(&opts.showVersion, "version", false, "print version and exit")
+	fs.BoolVar(&opts.selfCheck, "self-check", false, "probe GET /healthz on the configured address and exit (for container healthchecks)")
+	fs.StringVar(&opts.addr, "addr", "", "listen address (overrides OPEN_PDF_ADDR)")
+	fs.BoolVar(&opts.openBrowser, "open-browser", true, "automatically open the default browser after the server is ready (overrides OPEN_PDF_OPEN_BROWSER when set)")
+	if err := fs.Parse(args); err != nil {
+		return opts, err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "open-browser" {
+			opts.openBrowserSet = true
+		}
+	})
+	return opts, nil
 }
 
 func newLogger(cfg *config.Config) *slog.Logger {
