@@ -45,6 +45,14 @@ make build   # 需要先安装 Go 1.27+
 ./bin/open-pdf
 ```
 
+源码运行时默认会在服务就绪后打开系统浏览器。可以用命令行开关关闭这项行为：
+
+```bash
+./bin/open-pdf -open-browser=false
+```
+
+在无图形界面、容器或找不到浏览器启动程序的环境中，服务仍会正常启动，自动打开失败只会记录提示。
+
 重新构建前端（改动 `web/` 后）：`make web`（需要 Node 20+）。
 
 也可以直接从 [GitHub Releases](https://github.com/linuxsuren/open-pdf/releases) 下载对应平台的
@@ -281,13 +289,13 @@ curl -o doc.pdf -F url=https://example.com/README.md \
 
 ## 配置
 
-全部通过环境变量配置，均有默认值：
+服务配置可通过环境变量设置，均有默认值。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `OPEN_PDF_ADDR` | `:8080` | 监听地址 |
 | `OPEN_PDF_PORT_DRIFT` | `true` | 端口漂移：端口被占用时自动尝试后续端口（最多 20 个）并输出漂移日志；`false` 时端口被占直接启动失败 |
-| `OPEN_PDF_OPEN_BROWSER` | `true` | 服务就绪后自动打开浏览器；`false` 关闭。无图形界面或容器环境自动跳过 |
+| `OPEN_PDF_OPEN_BROWSER` | `true` | 服务就绪后自动打开浏览器；`false` 关闭。命令行 `-open-browser` 显式传入时优先。无图形界面或容器环境自动跳过 |
 | `OPEN_PDF_API_TOKEN` | 空 | 设置后 API 需要 `Authorization: Bearer <token>`（`/healthz` 除外） |
 | `OPEN_PDF_MAX_UPLOAD_MB` | `512` | 单请求体积上限（MB） |
 | `OPEN_PDF_MAX_FILES` | `20` | 单请求文件数上限 |

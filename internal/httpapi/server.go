@@ -67,6 +67,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/markdown", s.requireJSON(s.handleMarkdown))
 	m.HandleFunc("GET /api", s.handleAPIIndex)
 	m.HandleFunc("GET /assets/{path...}", s.handleAsset)
+	m.HandleFunc("GET /favicon.svg", s.handleFavicon)
 	m.HandleFunc("GET /{$}", s.handleIndex)
 	m.HandleFunc("GET /", s.handleNotFound)
 }
@@ -139,6 +140,20 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// handleFavicon serves the browser tab icon from the embedded frontend build.
+func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(webui, "favicon.svg")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 // handleNotFound renders a JSON 404 for unmatched GET paths and a JSON 405
 // when the path exists under a different method.
 func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +181,7 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 var knownRoutes = map[string][]string{
 	"/healthz":             {"GET"},
 	"/api":                 {"GET"},
+	"/favicon.svg":         {"GET"},
 	"/api/v1/version":      {"GET"},
 	"/api/v1/merge":        {"POST"},
 	"/api/v1/printers":     {"GET"},

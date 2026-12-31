@@ -221,6 +221,25 @@ func TestWebUI(t *testing.T) {
 	if !bytes.Contains(body, []byte(`<div id="app">`)) {
 		t.Fatalf("index does not contain the Vue mount point: %.200s", body)
 	}
+	if !bytes.Contains(body, []byte(`<link rel="icon" type="image/svg+xml" href="/favicon.svg" />`)) {
+		t.Fatal("index does not reference the favicon")
+	}
+
+	respIcon, err := http.Get(ts.URL + "/favicon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respIcon.Body.Close()
+	icon, _ := io.ReadAll(respIcon.Body)
+	if respIcon.StatusCode != http.StatusOK {
+		t.Fatalf("favicon status = %d", respIcon.StatusCode)
+	}
+	if got := respIcon.Header.Get("Content-Type"); got != "image/svg+xml" {
+		t.Fatalf("favicon content type = %q", got)
+	}
+	if !bytes.Contains(icon, []byte("<svg")) {
+		t.Fatal("favicon response is not SVG")
+	}
 
 	// Serve one real asset from the embedded build.
 	var asset string
