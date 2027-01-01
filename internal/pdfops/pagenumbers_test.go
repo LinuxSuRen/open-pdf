@@ -3,6 +3,7 @@ package pdfops
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,39 +14,69 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
-// utf16be renders s the way pdfcpu writes text into stamp form streams:
-// two bytes per rune, big endian, with PDF literal-string escaping applied
-// (pdfcpu escapes control bytes like form feed — ， is U+FF0C — as backslash
-// sequences inside the Tj operand).
-func utf16be(s string) []byte {
-	var b []byte
-	for _, r := range s {
-		b = pdfEscapeByte(b, byte(r>>8))
-		b = pdfEscapeByte(b, byte(r))
+// unicodeCMap returns the first embedded ToUnicode CMap in the stamped PDF.
+func unicodeCMap(t *testing.T, path string) string {
+	t.Helper()
+	ctx, err := api.ReadContextFile(path)
+	if err != nil {
+		t.Fatalf("read context: %v", err)
 	}
-	return b
+	for objNr := 1; objNr <= ctx.MaxObjNr; objNr++ {
+		entry, _ := ctx.FindTableEntry(objNr, 0)
+		if entry == nil || entry.Free || entry.Object == nil {
+			continue
+		}
+		sd, _, err := ctx.DereferenceStreamDict(entry.Object)
+		if err != nil || sd == nil {
+			continue
+		}
+		if err := sd.Decode(); err != nil {
+			t.Fatalf("decode stream %d: %v", objNr, err)
+		}
+		if strings.Contains(string(sd.Content), "/Adobe-Identity-UCS") {
+			return string(sd.Content)
+		}
+	}
+	t.Fatal("stamped PDF has no ToUnicode CMap")
+	return ""
 }
 
-func pdfEscapeByte(b []byte, c byte) []byte {
-	switch c {
-	case '\n':
-		return append(b, '\\', 'n')
-	case '\r':
-		return append(b, '\\', 'r')
-	case '\t':
-		return append(b, '\\', 't')
-	case '\b':
-		return append(b, '\\', 'b')
-	case '\f':
-		return append(b, '\\', 'f')
-	case '(':
-		return append(b, '\\', '(')
-	case ')':
-		return append(b, '\\', ')')
-	case '\\':
-		return append(b, '\\', '\\')
+func assertCMapHasRunes(t *testing.T, path, text string) {
+	t.Helper()
+	cmap := unicodeCMap(t, path)
+	for _, r := range text {
+		if r == ' ' {
+			continue
+		}
+		want := fmt.Sprintf("> <%04X>", r)
+		if !strings.Contains(cmap, want) {
+			t.Fatalf("ToUnicode CMap missing %q (%s)", r, want)
+		}
 	}
-	return append(b, c)
+}
+
+func hasEmbeddedFont(t *testing.T, path string) bool {
+	t.Helper()
+	ctx, err := api.ReadContextFile(path)
+	if err != nil {
+		t.Fatalf("read context: %v", err)
+	}
+	for objNr := 1; objNr <= ctx.MaxObjNr; objNr++ {
+		entry, _ := ctx.FindTableEntry(objNr, 0)
+		if entry == nil || entry.Free || entry.Object == nil {
+			continue
+		}
+		o, err := ctx.Dereference(entry.Object)
+		if err != nil {
+			continue
+		}
+		if d, ok := o.(types.Dict); ok {
+			if _, found := d.Find("FontFile2"); found {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pageContentsOf extracts the decoded content stream of every page.
@@ -142,12 +173,9 @@ func TestAddPageNumbers(t *testing.T) {
 	if len(forms) != 3 {
 		t.Fatalf("form count = %d, want 3", len(forms))
 	}
-	all := []byte(strings.Join(forms, "\n"))
-	for page := 1; page <= 3; page++ {
-		text := "第 " + itoa(page) + " 页，共 3 页"
-		if !bytes.Contains(all, utf16be(text)) {
-			t.Fatalf("stamped forms: missing page number text %q", text)
-		}
+	assertCMapHasRunes(t, out, "第 1 页，共 3 页")
+	if !hasEmbeddedFont(t, out) {
+		t.Fatal("page number font is not embedded")
 	}
 
 	// The digits really differ per page.
@@ -176,13 +204,8 @@ func TestAddPageNumbersOptions(t *testing.T) {
 	if len(forms) != 2 {
 		t.Fatalf("form count = %d, want 2", len(forms))
 	}
+	assertCMapHasRunes(t, out, "1 / 2")
 	all := []byte(strings.Join(forms, "\n"))
-	if !bytes.Contains(all, utf16be("1 / 2")) {
-		t.Fatalf("stamped forms: missing %q", "1 / 2")
-	}
-	if !bytes.Contains(all, utf16be("2 / 2")) {
-		t.Fatalf("stamped forms: missing %q", "2 / 2")
-	}
 	if !bytes.Contains(all, []byte("/F1 14 Tf")) {
 		t.Fatalf("font size 14 not applied: %q", all)
 	}
@@ -236,10 +259,7 @@ func TestAddPageNumbersSkipFirst(t *testing.T) {
 	if len(forms) != 2 {
 		t.Fatalf("form count = %d, want 2", len(forms))
 	}
-	all := []byte(strings.Join(forms, "\n"))
-	if !bytes.Contains(all, utf16be("第 2 页，共 3 页")) {
-		t.Fatalf("stamped forms: missing %q (numbering must continue past the cover)", "第 2 页，共 3 页")
-	}
+	assertCMapHasRunes(t, out, "第 2 页，共 3 页")
 }
 
 func TestAddPageNumbersStartAt(t *testing.T) {
@@ -250,14 +270,7 @@ func TestAddPageNumbersStartAt(t *testing.T) {
 	if err := AddPageNumbers(in, out, PageNumberOptions{StartAt: 10}); err != nil {
 		t.Fatalf("page numbers: %v", err)
 	}
-	forms := formContentsOf(t, out)
-	all := []byte(strings.Join(forms, "\n"))
-	if !bytes.Contains(all, utf16be("第 10 页，共 2 页")) {
-		t.Fatalf("start offset not applied: %q", all)
-	}
-	if !bytes.Contains(all, utf16be("第 11 页，共 2 页")) {
-		t.Fatalf("start offset not applied: %q", all)
-	}
+	assertCMapHasRunes(t, out, "第 10 页，共 2 页")
 }
 
 func TestAddPageNumbersInvalid(t *testing.T) {

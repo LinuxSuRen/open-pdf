@@ -147,9 +147,10 @@ func AddPageNumbers(inFile, outFile string, o PageNumberOptions) error {
 	// rotation:0 disables pdfcpu's default diagonal layout so numbers sit
 	// horizontally like a footer/header; scalefactor:1 abs keeps the font
 	// at the requested point size instead of pdfcpu's default relative
-	// scaling (which would blow text up to scale × page width).
+	// scaling (which would blow text up to scale × page width). Leaving the
+	// script unspecified makes pdfcpu embed a subset of the installed font.
 	desc := fmt.Sprintf(
-		"points:%g,fontname:%s,scriptname:HANS,position:%s,rotation:0,scalefactor:1 abs,offset:0 %g",
+		"points:%g,fontname:%s,position:%s,rotation:0,scalefactor:1 abs,offset:0 %g",
 		fontSize, fontName, position, sign*margin*ptPerMM)
 
 	m := make(map[int]*model.Watermark, total)
