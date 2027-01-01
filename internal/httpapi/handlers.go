@@ -449,6 +449,7 @@ func (s *Server) handlePageNumbers(w http.ResponseWriter, r *http.Request) {
 			return
 		} else if ok {
 			opts.MarginMM = v
+			opts.MarginSet = true
 		}
 		if v := values.Get("start_at"); v != "" {
 			n, err := strconv.Atoi(v)

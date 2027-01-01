@@ -65,8 +65,10 @@ type PageNumberOptions struct {
 	// FontSize in points (default 10).
 	FontSize float64
 	// MarginMM is the distance from the page edge in millimeters
-	// (default 8).
+	// (default 8). Set MarginSet when an explicit zero is requested.
 	MarginMM float64
+	// MarginSet distinguishes an explicit MarginMM=0 from an omitted value.
+	MarginSet bool
 	// StartAt is the number shown on the first stamped page (default 1);
 	// useful when the document is an excerpt of a larger work.
 	StartAt int
@@ -120,7 +122,7 @@ func AddPageNumbers(inFile, outFile string, o PageNumberOptions) error {
 	}
 
 	margin := o.MarginMM
-	if margin == 0 {
+	if margin == 0 && !o.MarginSet {
 		margin = pnDefaultMarginMM
 	}
 	if margin < 0 || margin > pnMaxMarginMM {

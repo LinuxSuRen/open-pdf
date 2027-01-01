@@ -269,6 +269,21 @@ func TestMethodNotAllowed(t *testing.T) {
 	}
 }
 
+func TestPageNumbersMethodNotAllowed(t *testing.T) {
+	ts := newTestServer(t, nil)
+	resp, err := http.Get(ts.URL + "/api/v1/page-numbers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET page-numbers status = %d, want 405", resp.StatusCode)
+	}
+	if allow := resp.Header.Get("Allow"); allow != "POST" {
+		t.Fatalf("Allow = %q, want POST", allow)
+	}
+}
+
 func TestMergeEndpoint(t *testing.T) {
 	ts := newTestServer(t, nil)
 

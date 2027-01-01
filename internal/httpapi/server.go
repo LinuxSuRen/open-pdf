@@ -154,18 +154,19 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 // knownRoutes documents the method map used for 405 detection. It mirrors
 // the patterns registered in routes().
 var knownRoutes = map[string][]string{
-	"/healthz":          {"GET"},
-	"/api":              {"GET"},
-	"/api/v1/version":   {"GET"},
-	"/api/v1/merge":     {"POST"},
-	"/api/v1/split":     {"POST"},
-	"/api/v1/compress":  {"POST"},
-	"/api/v1/watermark": {"POST"},
-	"/api/v1/rotate":    {"POST"},
-	"/api/v1/info":      {"POST"},
-	"/api/v1/encrypt":   {"POST"},
-	"/api/v1/decrypt":   {"POST"},
-	"/api/v1/markdown":  {"POST"},
+	"/healthz":             {"GET"},
+	"/api":                 {"GET"},
+	"/api/v1/version":      {"GET"},
+	"/api/v1/merge":        {"POST"},
+	"/api/v1/split":        {"POST"},
+	"/api/v1/compress":     {"POST"},
+	"/api/v1/watermark":    {"POST"},
+	"/api/v1/rotate":       {"POST"},
+	"/api/v1/info":         {"POST"},
+	"/api/v1/encrypt":      {"POST"},
+	"/api/v1/decrypt":      {"POST"},
+	"/api/v1/markdown":     {"POST"},
+	"/api/v1/page-numbers": {"POST"},
 }
 
 // handleAsset serves the hashed Vite build artifacts immutably.

@@ -195,6 +195,21 @@ func TestAddPageNumbersOptions(t *testing.T) {
 	}
 }
 
+func TestAddPageNumbersZeroMargin(t *testing.T) {
+	dir := t.TempDir()
+	in := stagePDF(t, dir, "doc.pdf", 1)
+	out := filepath.Join(dir, "numbered.pdf")
+
+	if err := AddPageNumbers(in, out, PageNumberOptions{MarginSet: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range pageContentsOf(t, out) {
+		if bytes.Contains([]byte(page), []byte("22.67717")) {
+			t.Fatalf("explicit zero margin used the default 8mm offset: %q", page)
+		}
+	}
+}
+
 func TestAddPageNumbersSkipFirst(t *testing.T) {
 	dir := t.TempDir()
 	in := stagePDF(t, dir, "doc.pdf", 3)
