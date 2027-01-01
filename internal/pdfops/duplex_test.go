@@ -162,3 +162,19 @@ func TestDuplexInvalidInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestDuplexManualKeepsFileBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	a := stagePDF(t, dir, "a.pdf", 7)
+	b := stagePDF(t, dir, "b.pdf", 8)
+	got, err := PrepareDuplex([]string{a, b}, dir, DuplexOptions{Manual: true, ReverseEven: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Pages != 15 || !got.BlankAdded {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+	// The blank page belongs to A, so B starts on a fresh sheet.
+	assertDuplexPages(t, got.Odd, 1, 3, 5, 7, 1, 3, 5, 7)
+	assertDuplexPages(t, got.Even, 8, 6, 4, 2, 0, 6, 4, 2)
+}

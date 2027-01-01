@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
@@ -41,7 +42,34 @@ func PrepareDuplex(inFiles []string, dir string, opts DuplexOptions) (DuplexResu
 		return DuplexResult{}, opErr("duplex", err)
 	}
 	src := inFiles[0]
-	if len(inFiles) > 1 {
+	originalPages := 0
+	paddedPerFile := false
+	if len(inFiles) > 1 && opts.Manual {
+		// Pad each document before concatenating. This keeps a document's last
+		// page from sharing a sheet with the first page of the next document.
+		// It also makes A7+B8 occupy four sheets each in a duplex job.
+		sources := make([]string, 0, len(inFiles))
+		for i, in := range inFiles {
+			count, err := PageCount(in)
+			if err != nil {
+				return DuplexResult{}, fmt.Errorf("%w: %v", ErrInvalidPDF, err)
+			}
+			originalPages += count
+			part := in
+			if count%2 != 0 && !opts.SkipBlank {
+				part = filepath.Join(out, fmt.Sprintf("padded-%03d.pdf", i))
+				if err := api.InsertPagesFile(in, part, []string{strconv.Itoa(count)}, false, nil, newConf()); err != nil {
+					return DuplexResult{}, opErr("duplex padding", err)
+				}
+				paddedPerFile = true
+			}
+			sources = append(sources, part)
+		}
+		src = filepath.Join(out, "merged.pdf")
+		if err := Merge(sources, src); err != nil {
+			return DuplexResult{}, err
+		}
+	} else if len(inFiles) > 1 {
 		src = filepath.Join(out, "merged.pdf")
 		if err := Merge(inFiles, src); err != nil {
 			return DuplexResult{}, err
@@ -58,8 +86,14 @@ func PrepareDuplex(inFiles []string, dir string, opts DuplexOptions) (DuplexResu
 	}
 	// A one-page manual job has no back pass, even with padding enabled.
 	pad := n%2 != 0 && !opts.SkipBlank && !(opts.Manual && n == 1)
-	result := DuplexResult{Pages: n, BlankAdded: pad}
-	if result.BlankAdded {
+	pages := n
+	blankAdded := pad
+	if len(inFiles) > 1 && opts.Manual {
+		pages = originalPages
+		blankAdded = paddedPerFile
+	}
+	result := DuplexResult{Pages: pages, BlankAdded: blankAdded}
+	if pad {
 		padded := filepath.Join(out, "padded.pdf")
 		// A nil page configuration copies the selected page's MediaBox.
 		if err := api.InsertPagesFile(src, padded, []string{strconv.Itoa(n)}, false, nil, newConf()); err != nil {
@@ -74,7 +108,7 @@ func PrepareDuplex(inFiles []string, dir string, opts DuplexOptions) (DuplexResu
 	}
 
 	result.Odd = filepath.Join(out, "奇数页.pdf")
-	if err := api.CollectFile(src, result.Odd, []string{"odd"}, newConf()); err != nil {
+	if err := collectPages(src, result.Odd, []string{"odd"}); err != nil {
 		return DuplexResult{}, opErr("duplex odd pages", err)
 	}
 	if n == 1 {
@@ -88,8 +122,37 @@ func PrepareDuplex(inFiles []string, dir string, opts DuplexOptions) (DuplexResu
 		}
 	}
 	result.Even = filepath.Join(out, "偶数页.pdf")
-	if err := api.CollectFile(src, result.Even, even, newConf()); err != nil {
+	if err := collectPages(src, result.Even, even); err != nil {
 		return DuplexResult{}, opErr("duplex even pages", err)
 	}
 	return result, nil
+}
+
+// collectPages retries extraction after removing a malformed named-destination
+// tree. Named destinations are navigation metadata and are irrelevant to
+// printed pages, while some PDFs contain stale references that pdfcpu cannot
+// migrate during page extraction.
+func collectPages(src, dst string, pages []string) error {
+	err := api.CollectFile(src, dst, pages, newConf())
+	if err == nil || !strings.Contains(err.Error(), "named destination") {
+		if err != nil {
+			return opErr("duplex collect", err)
+		}
+		return nil
+	}
+	clean := dst + ".clean.pdf"
+	defer os.Remove(clean)
+	ctx, readErr := api.ReadContextFile(src)
+	if readErr != nil {
+		return opErr("duplex collect", err)
+	}
+	ctx.RootDict.Delete("Names")
+	ctx.Names = nil
+	if writeErr := api.WriteContextFile(ctx, clean); writeErr != nil {
+		return opErr("duplex collect", err)
+	}
+	if retryErr := api.CollectFile(clean, dst, pages, newConf()); retryErr != nil {
+		return opErr("duplex collect", retryErr)
+	}
+	return nil
 }
