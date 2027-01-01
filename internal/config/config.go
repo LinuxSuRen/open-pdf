@@ -21,6 +21,9 @@ type Config struct {
 	// PortDrift lets the server fall back to subsequent ports when the
 	// configured one is occupied (default: on).
 	PortDrift bool
+	// OpenBrowser opens the system default browser once the server is ready
+	// (default: on). Headless and container hosts skip it automatically.
+	OpenBrowser bool
 	// MaxUploadBytes caps the total size of one request body (uploads included).
 	MaxUploadBytes int64
 	// MaxFiles caps the number of file parts accepted in one request.
@@ -48,6 +51,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Addr:            envString("ADDR", ":8080"),
 		PortDrift:       envBool("PORT_DRIFT", true),
+		OpenBrowser:     envBool("OPEN_BROWSER", true),
 		MaxUploadBytes:  int64(envInt("MAX_UPLOAD_MB", 512)) * 1024 * 1024,
 		MaxFiles:        envInt("MAX_FILES", 20),
 		APIToken:        envString("API_TOKEN", ""),

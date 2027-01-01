@@ -18,6 +18,7 @@ import (
 	"github.com/linuxsuren/open-pdf/internal/config"
 	"github.com/linuxsuren/open-pdf/internal/httpapi"
 	"github.com/linuxsuren/open-pdf/internal/listenport"
+	"github.com/linuxsuren/open-pdf/internal/openbrowser"
 )
 
 func main() {
@@ -27,17 +28,15 @@ func main() {
 		return
 	}
 
-	var (
-		showVersion bool
-		selfCheck   bool
-		addrFlag    string
-	)
-	flag.BoolVar(&showVersion, "version", false, "print version and exit")
-	flag.BoolVar(&selfCheck, "self-check", false, "probe GET /healthz on the configured address and exit (for container healthchecks)")
-	flag.StringVar(&addrFlag, "addr", "", "listen address (overrides OPEN_PDF_ADDR)")
-	flag.Parse()
+	cli, err := parseFlags(os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		os.Exit(2)
+	}
 
-	if showVersion {
+	if cli.showVersion {
 		fmt.Printf("open-pdf %s (commit %s, built %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
 		return
 	}
@@ -47,11 +46,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if addrFlag != "" {
-		cfg.Addr = addrFlag
+	if cli.addr != "" {
+		cfg.Addr = cli.addr
+	}
+	if cli.openBrowserSet {
+		cfg.OpenBrowser = cli.openBrowser
 	}
 
-	if selfCheck {
+	if cli.selfCheck {
 		if err := selfCheckHealth(cfg.Addr); err != nil {
 			fmt.Fprintf(os.Stderr, "self-check: %v\n", err)
 			os.Exit(1)
@@ -99,6 +101,10 @@ func main() {
 		}
 	}()
 
+	if cfg.OpenBrowser {
+		go openBrowserWhenReady(log, openbrowser.LocalURL(listenRes.Addr))
+	}
+
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -119,12 +125,84 @@ func main() {
 	log.Info("shutdown complete")
 }
 
+type cliOptions struct {
+	showVersion    bool
+	selfCheck      bool
+	addr           string
+	openBrowser    bool
+	openBrowserSet bool
+}
+
+// parseFlags parses command-line options without applying environment-backed
+// defaults. The open-browser flag is tracked separately so an omitted flag
+// leaves OPEN_PDF_OPEN_BROWSER intact.
+func parseFlags(args []string) (cliOptions, error) {
+	var opts cliOptions
+	fs := flag.NewFlagSet("open-pdf", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.BoolVar(&opts.showVersion, "version", false, "print version and exit")
+	fs.BoolVar(&opts.selfCheck, "self-check", false, "probe GET /healthz on the configured address and exit (for container healthchecks)")
+	fs.StringVar(&opts.addr, "addr", "", "listen address (overrides OPEN_PDF_ADDR)")
+	fs.BoolVar(&opts.openBrowser, "open-browser", true, "automatically open the default browser after the server is ready (overrides OPEN_PDF_OPEN_BROWSER when set)")
+	if err := fs.Parse(args); err != nil {
+		return opts, err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "open-browser" {
+			opts.openBrowserSet = true
+		}
+	})
+	return opts, nil
+}
+
 func newLogger(cfg *config.Config) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
 	if cfg.LogJSON {
 		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 	}
 	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
+
+// openBrowserWhenReady waits briefly for the server to answer /healthz, then
+// opens the system browser. Failures only log a warning: a missing browser or
+// headless host must never stop the server.
+func openBrowserWhenReady(log *slog.Logger, url string) {
+	if !waitHealthy(url) {
+		log.Warn("自动打开浏览器：服务未就绪，已跳过", "url", url)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := openbrowser.Open(ctx, url); err != nil {
+		if errors.Is(err, openbrowser.ErrNoDisplay) {
+			log.Debug("自动打开浏览器：无图形界面，已跳过")
+			return
+		}
+		log.Warn("自动打开浏览器失败", "url", url, "err", err)
+		return
+	}
+	log.Info("已打开浏览器", "url", url)
+}
+
+// waitHealthy polls the server's /healthz endpoint until it answers OK or a
+// short deadline passes.
+func waitHealthy(url string) bool {
+	client := &http.Client{Timeout: time.Second}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		resp, err := client.Get(url + "/healthz")
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // selfCheckHealth performs a local health probe, usable from minimal

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">open-pdf</title>
+  <desc id="desc">A PDF document icon</desc>
+  <defs>
+    <linearGradient id="background" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3b6ef6" />
+      <stop offset="1" stop-color="#7c4dff" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#background)" />
+  <path d="M17 9h23l10 10v36H17z" fill="#fff" />
+  <path d="M40 9v12h10" fill="#dbe5ff" />
+  <path d="M25 34h8.5a5 5 0 0 0 0-10H25v18m0-8h8" fill="none" stroke="#3b6ef6" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" />
+  <path d="M25 48h19" stroke="#7c4dff" stroke-linecap="round" stroke-width="4" />
+</svg>

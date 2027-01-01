@@ -68,6 +68,32 @@ func PageCount(path string) (int, error) {
 	return n, nil
 }
 
+// PageOrientation reports "landscape", "portrait", or "mixed" based on each
+// page's media box. A single value means every page shares it; "mixed" means
+// the document has both, so no single requested orientation fits.
+func PageOrientation(path string) (string, error) {
+	dims, err := api.PageDimsFile(path)
+	if err != nil {
+		return "", opErr("page orientation", fmt.Errorf("%s: %w", filepath.Base(path), err))
+	}
+	landscape, portrait := false, false
+	for _, d := range dims {
+		if d.Width > d.Height {
+			landscape = true
+		} else {
+			portrait = true
+		}
+	}
+	switch {
+	case landscape && portrait:
+		return "mixed", nil
+	case landscape:
+		return "landscape", nil
+	default:
+		return "portrait", nil
+	}
+}
+
 // Merge concatenates the given files, in order, into a single PDF written to
 // outFile. Inputs may be an arbitrary mix of PDFs and supported images;
 // images are converted to single A4 pages at their position in the order.

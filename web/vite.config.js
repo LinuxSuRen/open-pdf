@@ -14,5 +14,6 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    license: { fileName: 'assets/licenses.md' },
   },
 })

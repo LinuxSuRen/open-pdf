@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { getJSON, getToken, setToken } from './api'
 import MergePanel from './components/MergePanel.vue'
+import DuplexPanel from './components/DuplexPanel.vue'
 import SplitPanel from './components/SplitPanel.vue'
 import CompressPanel from './components/CompressPanel.vue'
 import WatermarkPanel from './components/WatermarkPanel.vue'
@@ -13,6 +14,7 @@ import PageNumbersPanel from './components/PageNumbersPanel.vue'
 
 const tabs = [
   { id: 'merge', label: '合并', comp: MergePanel },
+  { id: 'duplex', label: '双面打印', comp: DuplexPanel },
   { id: 'split', label: '分割', comp: SplitPanel },
   { id: 'compress', label: '压缩', comp: CompressPanel },
   { id: 'watermark', label: '水印', comp: WatermarkPanel },

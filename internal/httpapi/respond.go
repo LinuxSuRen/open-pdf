@@ -56,10 +56,19 @@ func zipFiles(zipPath string, files []string) error {
 		if err != nil {
 			return err
 		}
-		hdr := &zip.FileHeader{
-			Name:   filepath.Base(f),
-			Method: zip.Deflate,
+		// Include the actual file metadata. With the default MS-DOS creator,
+		// Info-ZIP 6 decodes even UTF-8 flagged Chinese names as OEM text.
+		info, err := src.Stat()
+		if err != nil {
+			src.Close()
+			return err
 		}
+		hdr, err := zip.FileInfoHeader(info)
+		if err != nil {
+			src.Close()
+			return err
+		}
+		hdr.Method = zip.Deflate
 		entry, err := zw.CreateHeader(hdr)
 		if err == nil {
 			_, err = io.Copy(entry, src)
